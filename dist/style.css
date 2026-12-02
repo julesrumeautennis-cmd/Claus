@@ -918,23 +918,20 @@ select {
   margin: 12px 0 2px;
   font-size: 0.94rem;
 }
-.story-page article {
-  margin: 27px 0;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--edge);
+.narrative article {
+  margin: 1.35rem 0;
 }
-.stage {
-  color: var(--darkblue);
-  font-size: 0.83rem;
-  font-weight: 700;
-}
-.story-page article h2 {
-  font-size: 1.8rem;
-  letter-spacing: -0.043em;
-  margin: 7px 0 10px;
-}
-.story-page article > p {
+.narrative article > p {
   white-space: pre-line;
+  line-height: 1.7;
+}
+.guest-reading + .guest-reading {
+  border-top: 1px solid var(--edge);
+  margin-top: 1rem;
+}
+.guest-reading h3, .scene-sources h3 {
+  font-size: 1rem;
+  margin: 1.25rem 0 0.35rem;
 }
 .clues blockquote {
   padding: 8px 10px;

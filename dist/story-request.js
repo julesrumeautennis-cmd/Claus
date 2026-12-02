@@ -22,7 +22,7 @@ export async function requestStory(input, budgets, signal, onProgress = () => {}
   }
   onProgress(
     input.messages.length
-      ? 'Claus lit les échanges et prépare les quatre actes.'
+      ? 'Claus lit les échanges et repère les échanges entre les invités.'
       : 'Claus écrit à partir de tes souvenirs et des portraits.',
   );
   if (!budgets) return post('story', input);
@@ -71,7 +71,7 @@ export async function requestStory(input, budgets, signal, onProgress = () => {}
     }
   }
   onProgress(
-    blocks + (blocks === 1 ? ' bloc lu' : ' blocs lus') + ' · Claus écrit les quatre actes.',
+    blocks + (blocks === 1 ? ' bloc lu' : ' blocs lus') + ' · Claus imagine comment le repas va basculer.',
   );
   const { messages, ...form } = input;
   const result = await post('compose', {

@@ -31,7 +31,6 @@ const voice = guestDictation(root, (id, text) => {
 });
 const asset = (name, size = 20) => icon(name, size);
 const stages = ['Point de départ', 'La conversation', 'Les invités', 'Le repas', 'Le ton'];
-const acts = ['À l’apéro', 'À table', 'Au dessert', 'Sur le pas de la porte'];
 const tones = [
   ['complice', '😉', 'Complice', 'Le cousin à qui tu glisses tes commentaires à mi-voix.', 'mint'],
   ['piquant', '🌶️', 'Bien piquant', 'Les petites manies de chacun passent sur le gril.', 'peach'],
@@ -207,7 +206,7 @@ function toneStep() {
     (sum, s) => sum + s.authors.reduce((n, a, i) => n + (ids.has(s.mapping[i]) ? a.count : 0), 0),
     0,
   );
-  return `<h1 tabindex="-1">Je le raconte comment&nbsp;?</h1><p class="intro">Choisis la voix de Claus pour ton réveillon.</p><div class="choices">${tones.map(([id, emoji, title, subtitle, color]) => choice('tone', id, emoji, title, subtitle, color, draft.tone === id)).join('')}</div><div class="recap">${santa()}<div><strong>${count} invité${count > 1 ? 's' : ''} à table</strong><small>${total ? total.toLocaleString('fr') + ' messages à lire · ' : ''}Quatre actes et les portraits.</small></div></div><p class="privacy-small">En lançant l’écriture, tu envoies tes réponses et tous les messages texte des auteurs retenus au service suivant : ${h(processor)}. Choisis des échanges que ta famille accepte de partager.</p>${notice()}<div class="step-foot">${button('Écrire mon réveillon', 'generate')}</div>`;
+  return `<h1 tabindex="-1">Je le raconte comment&nbsp;?</h1><p class="intro">Choisis la voix de Claus pour ton réveillon.</p><div class="choices">${tones.map(([id, emoji, title, subtitle, color]) => choice('tone', id, emoji, title, subtitle, color, draft.tone === id)).join('')}</div><div class="recap">${santa()}<div><strong>${count} invité${count > 1 ? 's' : ''} à table</strong><small>${total ? total.toLocaleString('fr') + ' messages à lire · ' : ''}Une histoire et les indices qui l’ont inspirée.</small></div></div><p class="privacy-small">En lançant l’écriture, tu envoies tes réponses et tous les messages texte des auteurs retenus au service suivant : ${h(processor)}. Choisis des échanges que ta famille accepte de partager.</p>${notice()}<div class="step-foot">${button('Écrire mon réveillon', 'generate')}</div>`;
 }
 function writing() {
   return `<header class="nav">${brand()}</header><main class="writing" id="content"><h1 tabindex="-1">Claus écrit ton réveillon…</h1><p id="write-status" role="status">La tablée se prépare.</p><div class="dinner-card"><canvas class="dinner-stage" aria-hidden="true"></canvas><section class="analysis-tray"><header>${santa()}<div><strong id="scan-title"></strong><small id="scan-count"></small></div><span class="reading-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span></header><div class="reading-window" aria-hidden="true"><div id="reading-lines"></div><div class="reading-beam"></div></div></section></div>${button('Revenir à mes réponses', 'cancel', 'link')}</main>`;
@@ -279,26 +278,32 @@ function storyText() {
     story.title,
     'Une fiction personnalisée de Noël 2026',
     story.opening,
-    'À table',
-    ...story.cast.map((p) => result.names[p.person] + ' — ' + p.line),
-    ...story.acts.flatMap((a, i) => [acts[i] + ' · ' + a.title, a.body]),
+    ...story.acts.map((a) => a.body),
     story.lastLine,
+    'Les invités dans cette fiction',
+    ...story.cast.map((p) => result.names[p.person] + ' — ' + p.line),
   ].join('\n\n');
 }
 function storyPage() {
   const { story, refs, names } = result;
-  return `<header class="nav">${brand()}${button('Partager le récit', 'share-story', 'blue small')}</header><main class="story-page" id="content"><div class="byline">${santa()}<span>Une fiction de Claus · Noël 2026</span></div><h1 tabindex="-1">${h(story.title)}</h1><p class="lede">${h(story.opening)}</p>${result.lecture ? `<p class="privacy-small">${h(result.lecture.writer)} · ${result.lecture.messages} messages lus${result.lecture.blocks ? ` en ${result.lecture.blocks} blocs par ${h(result.lecture.reader)}` : ''}</p>` : ''}<details class="cast" open><summary>Les invités à table</summary><div>${story.cast.map((p) => `<p><b>${h(names[p.person])}</b> ${h(p.line)}</p>`).join('')}</div></details>${story.acts
-    .map(
-      (a, i) =>
-        `<article><span class="stage">${acts[i]}</span><h2>${h(a.title)}</h2><p>${h(a.body)}</p><details class="clues"><summary>Ce qui a inspiré la scène</summary>${Array.from(
-          new Set(a.refs),
-        )
-          .map((id) => `<blockquote><b>${h(refs[id].label)}</b>${h(refs[id].text)}</blockquote>`)
-          .join('')}</details></article>`,
-    )
-    .join(
-      '',
-    )}<div class="punch">${santa()}<p>${h(story.lastLine)}</p></div><div class="story-actions">${button('Télécharger le récit', 'download', 'blue')}${button('Modifier mes réponses', 'revise', 'outline')}${button('Nouveau réveillon', 'reset', 'link')}</div></main>`;
+  const quotes = (ids) => [...new Set(ids || [])]
+    .filter((id) => refs?.[id])
+    .map((id) => `<blockquote><b>${h(refs[id].label)}</b>${h(refs[id].text)}</blockquote>`).join('');
+  const portraits = story.cast.map((p) => `<section class="guest-reading">
+    <h3>${h(names[p.person])}</h3>
+    ${p.observation ? `<p>${h(p.observation)}</p><details class="clues"><summary>Voir les messages</summary>${quotes(p.refs)}</details>` : ''}
+    <p><b>Le pari de Claus.</b> ${h(p.line)}</p></section>`).join('');
+  const sources = story.acts.map((a) => `<section><h3>${h(a.title)}</h3>${quotes(a.refs)}</section>`).join('');
+  return `<header class="nav">${brand()}${button('Partager le récit', 'share-story', 'blue small')}</header>
+    <main class="story-page" id="content"><div class="byline">${santa()}<span>Une fiction de Claus · Noël 2026</span></div>
+    <h1 tabindex="-1">${h(story.title)}</h1><p class="lede">${h(story.opening)}</p>
+    <div class="narrative">${story.acts.map((a) => `<article><p>${h(a.body)}</p></article>`).join('')}</div>
+    <div class="punch">${santa()}<p>${h(story.lastLine)}</p></div>
+    <details class="cast"><summary>Les invités sous la loupe</summary>${portraits}</details>
+    <details class="clues scene-sources"><summary>Ce qui a inspiré l’histoire</summary>${sources}</details>
+    ${result.lecture ? `<p class="privacy-small">${h(result.lecture.writer)} · ${result.lecture.messages} messages lus${result.lecture.blocks ? ` par ${h(result.lecture.reader)}` : ''}</p>` : ''}
+    <div class="story-actions">${button('Télécharger le récit', 'download', 'blue')}${button('Modifier mes réponses', 'revise', 'outline')}${button('Nouveau réveillon', 'reset', 'link')}</div></main>`;
+
 }
 function render() {
   voice.cancel();
