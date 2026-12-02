@@ -29,7 +29,7 @@ Gemini repère des initiatives et leurs réactions dans le même fil. Il disting
 
 ## Données
 
-Le brouillon et le récit restent dans le stockage de session de l’onglet. Les transcriptions sont chiffrées dans IndexedDB avec une clé dans ce stockage de session. Le navigateur efface les archives expirées à l’ouverture suivante, après sept jours. « Nouveau réveillon » permet d’effacer la session. Les anciens brouillons créés avec la sélection d’extraits demandent de réimporter le fichier original. L’ancien récit reste consultable.
+Le brouillon reste dans le stockage de session de l’onglet. « Mes rapports » conserve chaque récit, ses portraits et les extraits cités dans IndexedDB sur ce navigateur. Le dernier rapport encore présent dans un ancien onglet est archivé à sa réouverture. Un rapport peut être supprimé depuis sa fiche. Les transcriptions sont chiffrées dans IndexedDB avec une clé dans ce stockage de session. Le navigateur efface ces transcriptions à l’ouverture suivante après leur expiration au bout de sept jours. « Nouveau réveillon » ouvre un questionnaire vierge et conserve les rapports archivés. Les anciens brouillons créés avec la sélection d’extraits demandent de réimporter le fichier original. L’ancien récit reste consultable.
 
 Le clic sur « Écrire mon réveillon » envoie le dossier au serveur puis, en mode OpenRouter, aux fournisseurs utilisés pour la génération. Le serveur Node garde le dossier en mémoire pendant la requête. Pour régler la conservation côté fournisseur, consulter les [paramètres de confidentialité OpenRouter](https://openrouter.ai/settings/privacy).
 
@@ -49,7 +49,7 @@ Sans configuration distante, le mode local utilise llama.cpp et Ministral 3 8B s
 
 ## Tests et livraison
 
-`npm test` vérifie notamment le parsing des exports, les alias, les exclusions, la lecture intégrale, la synthèse des archives longues et l’isolation des requêtes. Les tests de CI utilisent un fournisseur simulé.
+`npm test` vérifie notamment le parsing des exports, les alias, les exclusions, la lecture intégrale, la synthèse des archives longues et l’isolation des requêtes. Avec Chrome installé, `npm ci` puis `npm run test:archives` vérifient la migration et la relecture des rapports après fermeture du navigateur. Les tests de CI utilisent un fournisseur simulé.
 
 Chaque PR vers `main` exécute les tests sous Node 22 et 24, construit le conteneur et vérifie ses routes HTTP. Le contrôle agrégé `CI` est requis pour fusionner. Après fusion, GitHub Actions reteste le commit sur `main` et publie l’image testée sous `ghcr.io/julesrumeautennis-cmd/claus:<SHA du commit>`. Pour lancer cette image en local avec une clé configurée, remplacer SHA_DU_COMMIT par celui de la livraison.
 
