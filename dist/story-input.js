@@ -21,7 +21,7 @@ export function prepare(data, { allowEmpty = false } = {}) {
   const people = data.people.map((g, i) => ({
     id: 'P' + (i + 1),
     nom: string(g.name, 60),
-    habitude: string(g.trait, 200, false),
+    habitude: string(g.trait, 900, false),
   }));
   if (new Set(people.map((g) => g.nom.toLocaleLowerCase('fr'))).size !== people.length)
     throw new InputError('Donne un prénom ou un surnom distinct à chaque invité.');

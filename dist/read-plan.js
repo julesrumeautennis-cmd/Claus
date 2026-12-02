@@ -39,10 +39,10 @@ function* packs(entries, budget) {
   }
   if (group.length) yield group;
 }
-export async function planReading(material, config, readBlock) {
+export async function planReading(material, config, readBlock, forceRead = false) {
   const { extraits, ...frame } = material;
   const direct = { material, blocks: 0 };
-  if (bytes(material) <= config.writerBytes) return direct;
+  if (!forceRead && bytes(material) <= config.writerBytes) return direct;
   if (!extraits.length || bytes({ ...frame, indices: [] }) + 1000 > config.writerBytes)
     throw Error(
       'Les fiches des convives dépassent la capacité du modèle de rédaction. Augmente son budget de contexte.',

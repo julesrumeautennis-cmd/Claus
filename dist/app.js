@@ -1,3 +1,5 @@
+import { guestDictation } from './dictation.js';
+import { animateDinner } from './dinner.js';
 import { requestStory } from './story-request.js';
 import { saveArchive, restoreArchive, discardArchive, pruneArchives } from './archives.js';
 import { icon } from './icons.js';
@@ -13,6 +15,20 @@ const h = (value) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
+const traitLimit = 900;
+let stopWriting = () => {};
+const voice = guestDictation(root, (id, text) => {
+  const guest = draft.guests.find((g) => g.id === id && g.included);
+  const field = [...root.querySelectorAll('[data-guest=trait]')].find(
+    (field) => field.dataset.id === id,
+  );
+  if (!guest || !field) return;
+  guest.trait = [field.value.trim(), text.trim()].filter(Boolean).join(' ');
+  field.value = guest.trait;
+  persist();
+  if (guest.trait.length > traitLimit)
+    throw Error('Ton vocal a été ajouté. Raccourcis le portrait à 900 caractères pour continuer.');
+});
 const asset = (name, size = 20) => icon(name, size);
 const stages = ['Point de départ', 'La conversation', 'Les invités', 'Le repas', 'Le ton'];
 const acts = ['À l’apéro', 'À table', 'Au dessert', 'Sur le pas de la porte'];
@@ -171,14 +187,14 @@ function sourceStep() {
   return `<h1 tabindex="-1">${title}</h1><p class="intro">${type === 'memory' ? 'Une scène précise suffit. Tu présenteras les invités juste après.' : 'Tu choisiras ensuite les personnes qui seront vraiment à table.'}</p>${type !== 'memory' ? `<div class="switcher"><button data-act="switch" data-id="file" aria-pressed="${type === 'file'}">Fichier</button><button data-act="switch" data-id="paste" aria-pressed="${type === 'paste'}">Texte copié</button></div>` : ''}${input}${type !== 'memory' ? '<details class="date-format"><summary>Format des dates du chat</summary><select id="order" aria-label="Format des dates"><option value="auto">Détection automatique</option><option value="dmy">Jour / mois / année</option><option value="mdy">Mois / jour / année</option></select><p>En cas d’ambiguïté, la détection automatique utilise jour / mois.</p></details>' : ''}<div class="source-list">${sourceRows()}</div>${notice()}<div class="step-foot">${button('Continuer')}</div>`;
 }
 function guestRow(g, i) {
-  return `<div class="guest-row ${g.included ? '' : 'off'}"><div class="guest-top"><label class="include"><input type="checkbox" data-guest="included" data-id="${g.id}" ${g.included ? 'checked' : ''}><span class="checkmark">${asset('check', 14)}</span><span>${g.included ? 'À table' : 'Absent du repas'}</span></label>${g.manual ? `<button data-act="remove-guest" data-id="${g.id}" class="round" aria-label="Retirer cet invité">${asset('x', 15)}</button>` : ''}</div><label class="field compact"><span>Prénom ou surnom</span><input aria-label="Prénom du convive ${i + 1}" data-guest="name" data-id="${g.id}" maxlength="60" value="${h(g.name)}" placeholder="Ex. Mamie Jo" ${g.included ? '' : 'disabled'}></label><label class="field compact"><span>Son caractère ou sa petite manie <i>Facultatif</i></span><input data-guest="trait" data-id="${g.id}" maxlength="200" value="${h(g.trait)}" placeholder="Ex. Arrive toujours avec son propre couteau à fromage" ${g.included ? '' : 'disabled'}></label></div>`;
+  return `<div class="guest-row ${g.included ? '' : 'off'}"><div class="guest-top"><label class="include"><input type="checkbox" data-guest="included" data-id="${g.id}" ${g.included ? 'checked' : ''}><span class="checkmark">${asset('check', 14)}</span><span>${g.included ? 'À table' : 'Absent du repas'}</span></label>${g.manual ? `<button data-act="remove-guest" data-id="${g.id}" class="round" aria-label="Retirer cet invité">${asset('x', 15)}</button>` : ''}</div><label class="field compact"><span>Prénom ou surnom</span><input aria-label="Prénom du convive ${i + 1}" data-guest="name" data-id="${g.id}" maxlength="60" value="${h(g.name)}" placeholder="Ex. Mamie Jo" ${g.included ? '' : 'disabled'}></label><div class="field compact"><label for="trait-${g.id}">Son caractère ou sa petite manie <i>Facultatif</i></label><textarea id="trait-${g.id}" data-guest="trait" data-id="${g.id}" rows="2" maxlength="${traitLimit}" placeholder="Ex. Elle recompte les points à chaque partie de belote." ${g.included ? '' : 'disabled'}>${h(g.trait)}</textarea><div class="voice-tools"><button type="button" class="voice-button" data-act="dictate" data-id="${g.id}" aria-label="Dicter · ${h(g.name || 'cet invité')}" aria-pressed="false" ${g.included ? '' : 'disabled'}>${asset('mic', 18)}<span>Dicter</span></button><button type="button" class="link" data-act="cancel-voice" hidden>Annuler</button><span class="voice-status" role="status"></span></div></div></div>`;
 }
 function mapping() {
   if (!draft.sources.length) return '';
   return `<details class="mappings"><summary>Associer les noms du chat aux invités</summary><p>« Maman » et « Sylvie » peuvent être la même personne. Associe leurs messages à une seule fiche et décoche la fiche en double.</p>${draft.sources.map((s) => `<h3>${h(s.name)}</h3>${s.authors.map((a, i) => `<label class="mapline"><span>${h(a.raw)}</span><select data-map="${s.id}" data-index="${i}"><option value="">Écarter les messages</option>${draft.guests.map((g) => `<option value="${g.id}" ${s.mapping[i] === g.id ? 'selected' : ''}>${h(g.name || 'Invité sans prénom')}</option>`).join('')}</select></label>`).join('')}`).join('')}</details>`;
 }
 function guestStep() {
-  return `<h1 tabindex="-1">Qui passe à table&nbsp;?</h1><p class="intro">Garde les invités du réveillon. Pour un portrait qui tombe juste, donne-moi le petit détail qui trahit chacun.</p><div class="guest-list">${draft.guests.map(guestRow).join('')}</div>${button('Ajouter un invité', 'add-guest', 'outline')}${mapping()}${notice()}<div class="step-foot">${button('Continuer')}</div>`;
+  return `<h1 tabindex="-1">Qui passe à table&nbsp;?</h1><p class="intro">Passe le téléphone à ta droite. Quelle qualité ou petite manie te fait tout de suite penser à cette personne ? Écris-la ou touche « Dicter ».</p><p class="dictation-note">À la fin de la dictée, OpenRouter transcrit le vocal en français. Tu peux ensuite modifier le texte.</p><div class="guest-list">${draft.guests.map(guestRow).join('')}</div>${button('Ajouter un invité', 'add-guest', 'outline')}${mapping()}${notice()}<div class="step-foot">${button('Continuer')}</div>`;
 }
 function mealStep() {
   return `<h1 tabindex="-1">Qu’est-ce qu’on mange&nbsp;?</h1><p class="intro">Le menu et le décor me donnent de quoi planter la scène. Tu peux laisser une réponse ouverte.</p>${field('Au menu', 'menu', 'Ex. Huîtres, raclette et la fameuse bûche glacée', 350)}${field('Ça se passe où ?', 'place', 'Ex. Chez Papi, dans la véranda trop chauffée', 350)}${field('Le rituel qui revient chaque année', 'ritual', 'Ex. On ouvre les cadeaux par ordre d’âge. Tout le monde triche.', 350, true)}${field('Quel duo faut-il regarder à table ? <i>Facultatif</i>', 'duo', 'Ex. Quand Jo sort les cartes, Anna recompte toujours les points. Comment ça se passe chez vous ?', 350, true)}${notice()}<div class="step-foot">${button('Continuer')}</div>`;
@@ -193,7 +209,68 @@ function toneStep() {
   return `<h1 tabindex="-1">Je le raconte comment&nbsp;?</h1><p class="intro">Choisis la voix de Claus pour ton réveillon.</p><div class="choices">${tones.map(([id, emoji, title, subtitle, color]) => choice('tone', id, emoji, title, subtitle, color, draft.tone === id)).join('')}</div><div class="recap">${santa()}<div><strong>${count} invité${count > 1 ? 's' : ''} à table</strong><small>${total ? total.toLocaleString('fr') + ' messages à lire · ' : ''}Quatre actes et les portraits.</small></div></div><p class="privacy-small">En lançant l’écriture, tu envoies tes réponses et tous les messages texte des auteurs retenus au service suivant : ${h(processor)}. Choisis des échanges que ta famille accepte de partager.</p>${notice()}<div class="step-foot">${button('Écrire mon réveillon', 'generate')}</div>`;
 }
 function writing() {
-  return `<header class="nav">${brand()}</header><main class="writing" id="content"><div class="writing-avatar">${santa()}</div><h1 tabindex="-1">Claus écrit ton réveillon<span class="dots">…</span></h1><p>Ton histoire prend forme à partir des invités, du menu et des indices que tu as choisis.</p><div class="activity" aria-hidden="true"><i></i></div><small>La rédaction peut prendre quelques minutes.</small>${button('Revenir à mes réponses', 'cancel', 'link')}</main>`;
+  return `<header class="nav">${brand()}</header><main class="writing" id="content"><h1 tabindex="-1">Claus écrit ton réveillon…</h1><p id="write-status" role="status">La tablée se prépare.</p><div class="dinner-card"><canvas class="dinner-stage" aria-hidden="true"></canvas><section class="analysis-tray"><header>${santa()}<div><strong id="scan-title"></strong><small id="scan-count"></small></div><span class="reading-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span></header><div class="reading-window" aria-hidden="true"><div id="reading-lines"></div><div class="reading-beam"></div></div></section></div>${button('Revenir à mes réponses', 'cancel', 'link')}</main>`;
+}
+function startWriting(input) {
+  const lines = document.querySelector('#reading-lines');
+  const hasChat = input.messages.length > 0;
+  const entries = hasChat
+    ? input.messages
+    : [
+        ...input.people.filter((p) => p.trait).map((p) => ({ label: p.name, text: p.trait })),
+        ...[
+          ['Souvenir', input.memory],
+          ['Menu', input.menu],
+          ['Lieu', input.place],
+          ['Rituel', input.ritual],
+          ['Duo', input.duo],
+        ]
+          .filter(([, s]) => s)
+          .map(([label, text]) => ({ label, text })),
+      ];
+  document.querySelector('#scan-title').textContent = hasChat
+    ? 'Dans la conversation'
+    : 'Dans ton carnet de table';
+  const noun = hasChat ? ['message', 'messages'] : ['indice', 'indices'];
+  const n = entries.length,
+    g = input.people.length;
+  document.querySelector('#scan-count').textContent =
+    n.toLocaleString('fr') +
+    ' ' +
+    noun[Number(n > 1)] +
+    ' · ' +
+    g +
+    ' ' +
+    (g === 1 ? 'invité' : 'invités');
+  let offset = 0;
+  function showLines() {
+    lines.replaceChildren();
+    for (let j = 0; j < Math.min(n, 3); j++) {
+      const m = entries[(offset + j) % n];
+      const row = document.createElement('div'),
+        name = document.createElement('b'),
+        quote = document.createElement('span');
+      row.className = 'reading-line';
+      name.textContent = hasChat ? input.people[m.person].name : m.label;
+      quote.textContent = m.text.slice(0, 160);
+      row.append(name, quote);
+      lines.append(row);
+    }
+    offset = (offset + 1) % Math.max(n, 1);
+  }
+  showLines();
+  const preference = matchMedia('(prefers-reduced-motion: reduce)');
+  const timer =
+    n > 3
+      ? setInterval(() => {
+          if (!preference.matches && !document.hidden) showLines();
+        }, 2200)
+      : null;
+  const stopDinner = animateDinner(document.querySelector('.dinner-stage'), input.people);
+  return () => {
+    clearInterval(timer);
+    stopDinner();
+  };
 }
 function storyText() {
   const { story } = result;
@@ -223,6 +300,9 @@ function storyPage() {
     )}<div class="punch">${santa()}<p>${h(story.lastLine)}</p></div><div class="story-actions">${button('Télécharger le récit', 'download', 'blue')}${button('Modifier mes réponses', 'revise', 'outline')}${button('Nouveau réveillon', 'reset', 'link')}</div></main>`;
 }
 function render() {
+  voice.cancel();
+  stopWriting();
+  stopWriting = () => {};
   retryFiles = [];
   seq++;
   if (!step) {
@@ -338,7 +418,12 @@ async function next() {
     if (!draft.guests.length)
       draft.guests.push({ id: uid(), name: '', trait: '', manual: true, included: true });
   }
-  if (step === 3) payload(draft);
+  if (step === 3) {
+    if (voice.isActive()) throw Error('Termine la dictée ou annule-la avant de continuer.');
+    if (draft.guests.some((g) => g.included && g.trait.length > traitLimit))
+      throw Error('Raccourcis le portrait à 900 caractères avant de continuer.');
+    payload(draft);
+  }
   if (step === 4) {
     const p = payload(draft);
     if (
@@ -364,7 +449,11 @@ async function generate() {
   render();
   window.scrollTo(0, 0);
   try {
-    const data = await requestStory(input, readingBudgets, controller.signal);
+    stopWriting = startWriting(input);
+    root.querySelector('h1')?.focus({ preventScroll: true });
+    const data = await requestStory(input, readingBudgets, controller.signal, (status) => {
+      if (task === controller) document.querySelector('#write-status').textContent = status;
+    });
     if (task !== controller) return;
     result = {
       ...data,
@@ -458,6 +547,14 @@ document.addEventListener('click', async (e) => {
   const a = el.dataset.act,
     id = el.dataset.id;
   try {
+    if (a === 'dictate') {
+      await voice.press(el);
+      return;
+    }
+    if (a === 'cancel-voice') {
+      voice.cancel();
+      return;
+    }
     if (a === 'close') {
       dialog.close();
       return;
@@ -588,6 +685,12 @@ document.addEventListener('click', async (e) => {
   } catch (err) {
     error(err.message);
   }
+});
+window.addEventListener('pagehide', () => {
+  voice.cancel();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) voice.cancel();
 });
 window.addEventListener('popstate', () => {
   cancel();

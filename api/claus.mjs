@@ -1,3 +1,5 @@
+import { BudgetError } from '../lib/budget.mjs';
+import { transcribeRequest } from '../lib/transcribe.mjs';
 import { prepare, InputError, renderStory, writeStory } from '../lib/story.mjs';
 import { readBlock } from '../lib/reading.mjs';
 import { modelConfig } from '../lib/config.mjs';
@@ -20,7 +22,7 @@ export default {
     };
     if (operation === 'info' && request.method === 'GET')
       return json(200, { processor: config.processor, readingBudgets });
-    if (!['story', 'read', 'compose'].includes(operation))
+    if (!['story', 'read', 'compose', 'transcribe'].includes(operation))
       return json(404, { error: 'Page introuvable.' });
     if (request.method !== 'POST')
       return json(405, { error: 'Utilise le formulaire pour créer un récit.' });
@@ -34,7 +36,8 @@ export default {
     if (
       !request.headers.get('Origin') ||
       !origins.includes(request.headers.get('Origin')) ||
-      !request.headers.get('Content-Type')?.startsWith('application/json')
+      (operation !== 'transcribe' &&
+        !request.headers.get('Content-Type')?.startsWith('application/json'))
     )
       return json(403, { error: 'Origine de la demande invalide.' });
     if (active >= Number(process.env.MAX_STORIES || 3))
@@ -43,12 +46,14 @@ export default {
       });
     active++;
     try {
+      if (operation === 'transcribe') return await transcribeRequest(request, config);
       const body = await request.json().catch(() => {
         throw new InputError('Questionnaire illisible.');
       });
       if (!body || typeof body !== 'object') throw new InputError('Formulaire illisible.');
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(290000)]);
-      if (operation === 'story') return json(200, await writeStory(prepare(body), signal, config));
+      if (operation === 'story')
+        return json(200, await writeStory(prepare(body), signal, config, true));
       if (operation === 'read') {
         const { group, reducing } = body;
         if (
@@ -89,6 +94,8 @@ export default {
       for (const n of notes) refs[n.id] = { label: 'Conversation', text: n.citation };
       return json(200, await renderStory(material, refs, count, blocks, signal, config));
     } catch (error) {
+      if (error instanceof BudgetError)
+        return json(402, { error: error.message, code: 'budget_' + error.kind });
       if (error instanceof InputError) return json(400, { error: error.message });
       return json(503, {
         error:
