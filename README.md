@@ -1,6 +1,6 @@
 # Claus · Noël 2026
 
-Une web app en français qui transforme des conversations de famille et un questionnaire en fiction du prochain réveillon. Elle raconte une soirée en quatre actes avec un portrait par invité, des indices consultables et une chute à partager.
+Une web app en français qui transforme des conversations de famille et un questionnaire en fiction du prochain réveillon. Elle raconte une soirée d’un seul tenant. Après la chute, on peut explorer le comportement imaginé pour chaque invité et les messages qui ont inspiré le récit.
 
 ## Lancer la preview
 
@@ -25,7 +25,7 @@ Le navigateur lit le fichier sur place, reconnaît les messages textuels et appl
 
 En mode OpenRouter, **Gemini 2.5 Flash-Lite** lit tous les messages retenus, même pour un petit groupe. Chaque bloc contient les messages dans l’ordre, avec un index des auteurs et des conversations. Le lecteur relève des échanges et leurs citations. Claus vérifie les citations et leur attribue l’auteur du message source. **Claude Sonnet 5.5** reçoit le questionnaire et les fiches pour écrire les quatre actes. Un dossier composé uniquement de souvenirs passe directement à la rédaction. Si un bloc échoue, la rédaction attend sa lecture. Sur la démo Vercel, l’onglet réutilise les blocs lus si tu modifies le ton ou le menu. Cette mémoire est effacée au rechargement ou au démarrage d’un nouveau réveillon. [Gemini 2.5 Flash-Lite](https://openrouter.ai/google/gemini-2.5-flash-lite) · [Claude Sonnet 5.5](https://openrouter.ai/anthropic/claude-sonnet-5.5)
 
-Le [prompt de Claus](./prompts/claus.md) demande des interactions entre convives, un détail qui change de sens au cours du repas et des références pour chaque acte. Il distingue les indices du chat des événements imaginés. L’interface s’inspire du parcours public de What Brandon Thinks. [Histoire du produit](https://www.whatbrandonthinks.com/about) · [FAQ](https://www.whatbrandonthinks.com/faq)
+Gemini repère des initiatives et leurs réactions dans le même fil. Un invité absent des notes peut être représenté par une phrase originale si le budget le permet. Le [prompt de Claus](./prompts/claus.md) demande à Claude de mettre en scène une chaîne de décisions. Avec des fiches de chat, Gemini propose aussi un synopsis court à partir de ces fiches. Claude prépare lui-même le synopsis pour les dossiers sans chat ou si celui de Gemini est indisponible. Ce synopsis reste en coulisses. Les observations affichées dans les portraits renvoient aux messages de la personne, et ses actions au dîner sont présentées comme de la fiction. L’interface s’inspire du parcours public de What Brandon Thinks. [Histoire du produit](https://www.whatbrandonthinks.com/about) · [FAQ](https://www.whatbrandonthinks.com/faq)
 
 ## Données
 

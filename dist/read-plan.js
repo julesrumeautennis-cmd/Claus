@@ -66,5 +66,28 @@ export async function planReading(material, config, readBlock, forceRead = false
       throw Error('Les fiches ne tiennent pas dans le modèle de rédaction. Augmente son budget.');
     notes = next;
   }
+  // Give the writer at least one original line for voices missed by block selection.
+  if (config.chatReader) {
+    const represented = new Set(notes.map((note) => note.auteur));
+    const samples = new Map();
+    for (const entry of extraits) {
+      if (represented.has(entry.auteur)) continue;
+      const previous = samples.get(entry.auteur);
+      if (!previous || Math.min(entry.texte.length, 100) > Math.min(previous.texte.length, 100))
+        samples.set(entry.auteur, entry);
+    }
+    let remaining = config.writerBytes - bytes({ ...frame, indices: notes });
+    for (const entry of samples.values()) {
+      const sample = {
+        id: entry.id, auteur: entry.auteur, citation: entry.texte.slice(0, 100).replace(/[\uD800-\uDBFF]$/u, ''),
+        detail: 'Exemple isolé de la conversation.',
+      };
+      const size = bytes(sample) + 1;
+      if (size <= remaining) {
+        notes.push(sample);
+        remaining -= size;
+      }
+    }
+  }
   return { material: { ...frame, indices: notes }, blocks };
 }

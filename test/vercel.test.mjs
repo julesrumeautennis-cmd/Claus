@@ -144,7 +144,11 @@ test('OpenRouter reads even a short chat with Flash-Lite, reuses its notes and w
     const data = JSON.parse(prompt.messages[1].content);
     calls.push(prompt.model);
     let answer;
-    if (prompt.model === reader) {
+    if (prompt.model === reader && data.indices) {
+      answer = Object.fromEntries(
+        ['questionDuSoir', 'initiative', 'malentendu', 'retournement', 'consequence'].map((k) => [k, 'Intrigue fictive.']),
+      );
+    } else if (prompt.model === reader) {
       assert.deepEqual(data.auteurs, ['Jo']);
       assert.deepEqual(data.conversations, ['Famille']);
       assert.deepEqual(data.messages, [['M1', 0, 0, '2026-12-01', form.messages[0].text]]);
@@ -162,11 +166,12 @@ test('OpenRouter reads even a short chat with Flash-Lite, reuses its notes and w
       if (form.messages.length) {
         assert.equal(data.extraits, undefined);
         assert.equal(data.indices[0].auteur, 'Jo');
+        assert.equal(data.synopsisDeFiction.consequence, 'Intrigue fictive.');
       }
       answer = {
         title: 'Jo et la tarte',
         opening: 'Ça sonne.',
-        cast: [{ person: 'P1', line: 'Jo coupe.' }],
+        cast: [{ person: 'P1', line: 'Jo coupe.', observation: 'Jo se propose.', refs: ['C1', 'M1', 'M99'] }],
         acts: Array.from({ length: 4 }, () => ({
           title: 'Four',
           body: 'Ça chauffe.',
@@ -184,6 +189,7 @@ test('OpenRouter reads even a short chat with Flash-Lite, reuses its notes and w
     requestStory(form, budgets, AbortSignal.timeout(1000), () => {}, cache);
   const first = await run();
   assert.equal(first.lecture.reader, reader);
+  assert.deepEqual(first.story.cast[0].refs, ['M1']);
   assert.deepEqual(first.story.acts[0].refs, ['M1', 'C1', 'P1']);
   form.tone = 'piquant';
   await run();
@@ -192,6 +198,8 @@ test('OpenRouter reads even a short chat with Flash-Lite, reuses its notes and w
   // The unsplit /api/story route applies the same reading policy independently.
   await run(null);
   form.messages = [];
-  assert.equal((await run()).lecture.reader, null);
-  assert.deepEqual(calls, [reader, writer, writer, reader, writer, reader, writer, writer]);
+  const onlyMemory = await run();
+  assert.equal(onlyMemory.lecture.reader, null);
+  assert.equal(onlyMemory.story.cast[0].observation, '');
+  assert.deepEqual(calls, [reader, reader, writer, reader, writer, reader, reader, writer, reader, reader, writer, writer]);
 });

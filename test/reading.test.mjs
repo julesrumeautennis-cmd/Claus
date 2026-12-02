@@ -68,5 +68,36 @@ test('a reply joined to a quote keeps only the original words and the original s
   const result = await readConversation(material, { ...config, chatReader: 'lecteur' }, signal, read);
   assert.deepEqual(result.material.indices, [
     { id: 'M1', detail: 'Lou précise le côté.', citation: 'Sur le côté sec !', auteur: 'Lou' },
+    { id: 'M2', detail: 'Exemple isolé de la conversation.', citation: 'Je prends le carton.', auteur: 'Jo' },
   ]);
+});
+
+test('a conversation pair contains the second speaker’s actual words and stays within one chat', async () => {
+  const extraits = [
+    { id: 'M1', texte: 'On vote ?', auteur: 'Lou', source: 'Famille' },
+    { id: 'M2', texte: 'Je vais chercher les bulletins.', auteur: 'Jo', source: 'Famille' },
+    { id: 'M3', texte: 'On ferme.', auteur: 'Alix', source: 'Privé' },
+  ];
+  const read = async () => ({ indices: [
+    { id: 'M1', citation: 'On vote ?', detail: 'Lou propose.', suite: 'M2' },
+    { id: 'M2', citation: 'les bulletins', detail: 'Jo agit.', suite: 'M3' },
+  ] });
+  const result = await readConversation({ ...frame, extraits }, { ...config, chatReader: 'lecteur' }, signal, read);
+  const pairs = result.material.indices.filter((x) => x.apres);
+  assert.deepEqual(pairs.map((x) => [x.apres, x.id, x.auteur, x.citation]), [
+    ['M1', 'M2', 'Jo', 'Je vais chercher les bulletins.'],
+  ]);
+});
+
+test('a failed synopsis keeps the verified notes available and cancellation is respected', async () => {
+  const { planDinner } = await import('../lib/intrigue.mjs');
+  const material = { indices: [{ id: 'M1' }] };
+  const router = { router: true, reader: 'lecteur' };
+  assert.equal(await planDinner(material, router, signal, async () => ({})), null);
+  assert.equal(await planDinner(material, router, signal, async () => { throw Error('indisponible'); }), null);
+  const controller = new AbortController();
+  await assert.rejects(planDinner(material, router, controller.signal, async () => {
+    controller.abort();
+    controller.signal.throwIfAborted();
+  }), { name: 'AbortError' });
 });
