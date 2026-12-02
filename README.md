@@ -23,7 +23,7 @@ Renseigner `OPENROUTER_API_KEY` dans `.env`, puis lancer `npm start` et ouvrir [
 
 Le navigateur lit le fichier sur place, reconnaît les messages textuels et applique les exclusions d’auteurs. Il transmet les messages retenus avec leur auteur, leur date si disponible et leur conversation. Un export identique est détecté à l’import. Deux exports partiellement superposés peuvent faire apparaître le même échange deux fois.
 
-Pour un dossier qui tient dans le budget de rédaction, **Claude Sonnet 5.5** reçoit le questionnaire et tout le texte en un appel. Pour une grande archive, **Gemini 3.8 Flash** lit tous les blocs dans l’ordre et prépare des fiches de lecture. Chaque citation est vérifiée contre le texte de son bloc. Claus condense à nouveau les fiches si nécessaire, puis Claude écrit avec les fiches et le questionnaire. Le serveur interrompt la génération si une fiche échoue. Les seuils sont calculés en octets de JSON UTF-8 et laissent de la place au prompt et à la réponse. [Claude Sonnet 5.5](https://openrouter.ai/anthropic/claude-sonnet-5.5) · [Gemini 3.8 Flash](https://openrouter.ai/google/gemini-3.8-flash)
+En mode OpenRouter, **Gemini 2.5 Flash-Lite** lit tous les messages retenus, même pour un petit groupe. Chaque bloc contient les messages dans l’ordre, avec un index des auteurs et des conversations. Le lecteur relève des échanges et leurs citations. Claus vérifie les citations et leur attribue l’auteur du message source. **Claude Sonnet 5.5** reçoit le questionnaire et les fiches pour écrire les quatre actes. Un dossier composé uniquement de souvenirs passe directement à la rédaction. Si un bloc échoue, la rédaction attend sa lecture. Sur la démo Vercel, l’onglet réutilise les blocs lus si tu modifies le ton ou le menu. Cette mémoire est effacée au rechargement ou au démarrage d’un nouveau réveillon. [Gemini 2.5 Flash-Lite](https://openrouter.ai/google/gemini-2.5-flash-lite) · [Claude Sonnet 5.5](https://openrouter.ai/anthropic/claude-sonnet-5.5)
 
 Le [prompt de Claus](./prompts/claus.md) demande des interactions entre convives, un détail qui change de sens au cours du repas et des références pour chaque acte. Il distingue les indices du chat des événements imaginés. L’interface s’inspire du parcours public de What Brandon Thinks. [Histoire du produit](https://www.whatbrandonthinks.com/about) · [FAQ](https://www.whatbrandonthinks.com/faq)
 
@@ -39,7 +39,7 @@ Le clic sur « Écrire mon réveillon » envoie le dossier au serveur puis, en m
 | --- | --- |
 | `OPENROUTER_API_KEY` | Active OpenRouter. Clé privée côté serveur. |
 | `MODEL_NAME` | Modèle de rédaction. La configuration proposée utilise `anthropic/claude-sonnet-5.5`. |
-| `READING_MODEL` | Modèle de lecture des grandes archives. La configuration proposée utilise `google/gemini-3.8-flash`. |
+| `READING_MODEL` | Modèle de lecture des conversations. Sur OpenRouter, la valeur par défaut est `google/gemini-2.5-flash-lite`. |
 | `WRITER_INPUT_BYTES`, `READER_INPUT_BYTES` | Budgets du dossier et des blocs. Adapter ces valeurs au contexte du modèle utilisé. |
 | `MODEL_BASE_URL`, `MODEL_API_KEY` | Point de terminaison alternatif compatible avec les sorties structurées de Chat Completions et clé correspondante. |
 | `HOST`, `PORT`, `PUBLIC_ORIGIN` | Variables du processus HTTP. Par défaut, écoute en boucle locale sur 2026. Pour une écoute réseau, définir l’origine publique canonique et terminer HTTPS sur le proxy. |

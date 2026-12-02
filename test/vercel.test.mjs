@@ -92,3 +92,106 @@ test('the deployed browser and functions read every block then reconnect citatio
   assert.ok(result.lecture.blocks > 1);
   assert.equal(result.refs.M1.text, messages[0].text);
 });
+
+test('OpenRouter reads even a short chat with Flash-Lite, reuses its notes and writes only with Claude', async (t) => {
+  const origin = 'https://claus.example';
+  const base = 'https://openrouter.ai/api/v1';
+  const reader = 'google/gemini-2.5-flash-lite';
+  const writer = 'anthropic/claude-sonnet-5.5';
+  for (const [key, value] of Object.entries({
+    PUBLIC_ORIGIN: origin,
+    MODEL_BASE_URL: base,
+    OPENROUTER_API_KEY: 'test',
+    READING_MODEL: reader,
+    MODEL_NAME: writer,
+  })) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() =>
+      previous === undefined ? delete process.env[key] : (process.env[key] = previous),
+    );
+  }
+  const info = await api.fetch(new Request(origin + '/api/info'));
+  const { readingBudgets } = await info.json();
+  assert.equal(readingBudgets.chatReader, reader);
+  const calls = [];
+  const form = {
+    people: [{ name: 'Jo', trait: 'À cheval sur la cuisson.' }],
+    menu: 'Tarte',
+    place: '',
+    memory: '',
+    ritual: '',
+    tone: 'tendre',
+    messages: [
+      {
+        source: 'Famille',
+        person: 0,
+        date: '2026-12-01',
+        text: 'Je prends le four.',
+      },
+    ],
+  };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.startsWith('/api/'))
+      return api.fetch(
+        new Request(origin + url, {
+          ...options,
+          headers: { ...options.headers, Origin: origin },
+        }),
+      );
+    assert.equal(url, base + '/chat/completions');
+    const prompt = JSON.parse(options.body);
+    const data = JSON.parse(prompt.messages[1].content);
+    calls.push(prompt.model);
+    let answer;
+    if (prompt.model === reader) {
+      assert.deepEqual(data.auteurs, ['Jo']);
+      assert.deepEqual(data.conversations, ['Famille']);
+      assert.deepEqual(data.messages, [['M1', 0, 0, '2026-12-01', form.messages[0].text]]);
+      answer = {
+        indices: [
+          {
+            id: 'M1',
+            citation: form.messages[0].text,
+            detail: 'Jo se propose.',
+          },
+        ],
+      };
+    } else {
+      assert.equal(prompt.model, writer);
+      if (form.messages.length) {
+        assert.equal(data.extraits, undefined);
+        assert.equal(data.indices[0].auteur, 'Jo');
+      }
+      answer = {
+        title: 'Jo et la tarte',
+        opening: 'Ça sonne.',
+        cast: [{ person: 'P1', line: 'Jo coupe.' }],
+        acts: Array.from({ length: 4 }, () => ({
+          title: 'Four',
+          body: 'Ça chauffe.',
+          refs: form.messages.length ? ['M1', 'M1', 'M999', 'C1', 'P1', 'C2'] : ['C1'],
+        })),
+        lastLine: 'Le gant reste au four.',
+      };
+    }
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify(answer) } }],
+    });
+  });
+  const cache = new Map();
+  const run = (budgets = readingBudgets) =>
+    requestStory(form, budgets, AbortSignal.timeout(1000), () => {}, cache);
+  const first = await run();
+  assert.equal(first.lecture.reader, reader);
+  assert.deepEqual(first.story.acts[0].refs, ['M1', 'C1', 'P1']);
+  form.tone = 'piquant';
+  await run();
+  form.messages[0].text = 'Je prends le plat cette fois.';
+  assert.equal((await run()).refs.M1.text, form.messages[0].text);
+  // The unsplit /api/story route applies the same reading policy independently.
+  await run(null);
+  form.messages = [];
+  assert.equal((await run()).lecture.reader, null);
+  assert.deepEqual(calls, [reader, writer, writer, reader, writer, reader, writer, writer]);
+});

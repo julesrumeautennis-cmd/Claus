@@ -48,6 +48,7 @@ let draft = blank(),
   catalog = null,
   seq = 0;
 let readingBudgets;
+const readingNotes = new Map();
 let processor = 'serveur de cette application',
   toastTimer;
 try {
@@ -451,9 +452,15 @@ async function generate() {
   try {
     stopWriting = startWriting(input);
     root.querySelector('h1')?.focus({ preventScroll: true });
-    const data = await requestStory(input, readingBudgets, controller.signal, (status) => {
-      if (task === controller) document.querySelector('#write-status').textContent = status;
-    });
+    const data = await requestStory(
+      input,
+      readingBudgets,
+      controller.signal,
+      (status) => {
+        if (task === controller) document.querySelector('#write-status').textContent = status;
+      },
+      readingNotes,
+    );
     if (task !== controller) return;
     result = {
       ...data,
@@ -663,6 +670,7 @@ document.addEventListener('click', async (e) => {
     if (a === 'confirm-reset') {
       dialog.close();
       await Promise.all(draft.sources.map((s) => discardArchive(s.id).catch(() => {})));
+      readingNotes.clear();
       draft = blank();
       scratch = '';
       result = null;
@@ -671,6 +679,7 @@ document.addEventListener('click', async (e) => {
       linkTo(1);
     }
     if (a === 'legacy' && catalog) {
+      readingNotes.clear();
       draft = blank();
       draft.method = 'memory';
       draft.guests = catalog.guests.map((g) => ({
