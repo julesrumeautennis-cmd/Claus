@@ -73,13 +73,19 @@ test('Un nouveau réveillon conserve les anciens rapports dans ce navigateur', {
   assert.deepEqual(await titles(), []);
 
   // Simulate a tab that was opened before the library was introduced.
-  await page.evaluate(({ key, legacy }) => {
+  const restoreLegacySession = ({ key, legacy }) => {
     sessionStorage.setItem(key, JSON.stringify({
       draft: { method: 'memory', guests: [], sources: [], memory: 'Un souvenir ancien.' },
       result: legacy, furthest: 5,
     }));
-  }, { key, legacy });
-  await page.reload();
+  };
+  const secondTab = await context.newPage();
+  await secondTab.goto(origin);
+  for (const tab of [page, secondTab]) await tab.evaluate(restoreLegacySession, { key, legacy });
+  await Promise.all([page.reload(), secondTab.reload()]);
+  await secondTab.getByRole('link', { name: 'Mes rapports' }).click();
+  await secondTab.getByRole('link', { name: new RegExp(legacy.story.title) }).waitFor();
+  await secondTab.close();
   await card(legacy.story.title).waitFor();
   await page.reload();
   await card(legacy.story.title).click();
