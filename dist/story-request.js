@@ -1,7 +1,7 @@
 import { prepare } from './story-input.js';
 import { planReading } from './read-plan.js';
 
-export async function requestStory(input, budgets, signal) {
+export async function requestStory(input, budgets, signal, onProgress = () => {}) {
   async function post(operation, body) {
     const response = await fetch('/api/' + operation, {
       method: 'POST',
@@ -11,19 +11,56 @@ export async function requestStory(input, budgets, signal) {
     });
     if (!response.ok) {
       const message = await response.json().catch(() => ({}));
-      throw Error(
+      const error = Error(
         message.error || 'Claus n’a pas terminé la lecture. Tes réponses sont conservées.',
       );
+      error.code = message.code;
+      throw error;
     }
     return response.json();
   }
+  onProgress(
+    input.messages.length
+      ? 'Claus lit les échanges et prépare les quatre actes.'
+      : 'Claus écrit à partir de tes souvenirs et des portraits.',
+  );
   if (!budgets) return post('story', input);
   const { material, refs } = prepare(input);
-  const reading = await planReading(material, budgets, async (group, reducing) => {
+  let blocks = 0;
+  const read = async (group, reducing) => {
+    onProgress(
+      reducing
+        ? 'Claus rassemble les indices du repas.'
+        : 'Lecture du bloc ' + (blocks + 1) + ' de la conversation…',
+    );
     const answer = await post('read', { group, reducing });
+    if (!reducing) blocks++;
     return answer.indices;
-  });
-  if (!reading.blocks) return post('story', input);
+  };
+  let reading = await planReading(material, budgets, read);
+  if (!reading.blocks) {
+    try {
+      return await post('story', input);
+    } catch (error) {
+      if (
+        !input.messages.length ||
+        !(
+          error.code === 'budget_size' ||
+          (error.code === 'budget_balance' && input.messages.length >= 1000)
+        )
+      )
+        throw error;
+      reading = await planReading(
+        material,
+        { ...budgets, readerBytes: Math.min(48000, budgets.readerBytes) },
+        read,
+        true,
+      );
+    }
+  }
+  onProgress(
+    blocks + (blocks === 1 ? ' bloc lu' : ' blocs lus') + ' · Claus écrit les quatre actes.',
+  );
   const { messages, ...form } = input;
   const result = await post('compose', {
     form,

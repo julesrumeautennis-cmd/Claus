@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+import { transcribeRequest } from './lib/transcribe.mjs';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -35,11 +37,12 @@ const server = http.createServer(async (req, res) => {
       return json(403, { error: 'Adresse inconnue.' });
     if (target.pathname === '/api/info' && req.method === 'GET')
       return json(200, { processor: modelConfig().processor });
-    if (target.pathname === '/api/story' && req.method === 'POST') {
+    const audio = target.pathname === '/api/transcribe';
+    if ((audio || target.pathname === '/api/story') && req.method === 'POST') {
       const same = allowedOrigin || 'http://' + req.headers.host;
       if (
         req.headers.origin !== same ||
-        !req.headers['content-type']?.startsWith('application/json')
+        (!audio && !req.headers['content-type']?.startsWith('application/json'))
       )
         return json(403, { error: 'Origine de la demande invalide.' });
       if (active >= Number(process.env.MAX_STORIES || 3))
@@ -47,6 +50,26 @@ const server = http.createServer(async (req, res) => {
           error:
             'Claus écrit déjà plusieurs histoires. Réessaie dans un instant, tes réponses sont gardées.',
         });
+      if (audio) {
+        active++;
+        const stop = new AbortController();
+        res.once('close', () => {
+          if (!res.writableEnded) stop.abort();
+        });
+        try {
+          const upload = new Request('http://localhost/api/transcribe', {
+            method: 'POST',
+            headers: { 'content-type': req.headers['content-type'] || '' },
+            body: Readable.toWeb(req),
+            duplex: 'half',
+            signal: stop.signal,
+          });
+          const out = await transcribeRequest(upload, modelConfig());
+          return json(out.status, await out.json());
+        } finally {
+          active--;
+        }
+      }
       const chunks = [];
       let bytes = 0;
       for await (const chunk of req) {

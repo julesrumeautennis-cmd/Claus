@@ -10,7 +10,7 @@
   },
   "rewrites": [
     {
-      "source": "/api/:operation(info|story|read|compose)",
+      "source": "/api/:operation(info|story|read|compose|transcribe)",
       "destination": "/api/claus?operation=:operation"
     }
   ],
