@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blank, addChat, removeSource, payload, selectMessages } from '../dist/session.js';
+import { blank, addChat, removeSource, payload } from '../dist/session.js';
 import { prepare, validStory } from '../lib/story.mjs';
 
 test('independent new visitors start with an empty roster', async () => {
@@ -42,15 +42,28 @@ test('removing an upload removes its excerpts and orphaned automatic guests', as
   assert.deepEqual(payload(d).messages, []);
   assert.equal(d.guests.length, 1);
 });
-test('sample is bounded and includes the quiet speaker as well as the frequent one', () => {
-  const messages = Array.from({ length: 1800 }, (_, i) => ({
-    person: i === 750 ? 'quiet' : 'active',
-    text: 'Message distinct ' + i,
-  }));
-  const sample = selectMessages(messages, 56);
-  assert.equal(sample.length, 56);
-  assert.ok(sample.some((m) => m.person === 'quiet'));
-  assert.ok(sample.at(-1).text.includes('17'));
+test('a new or upgraded export retains every message, including repeats and long turns', async () => {
+  const draft = blank();
+  const lines = Array.from({ length: 1800 }, (_, i) =>
+    i === 750 ? 'Léa : ' + '🎄'.repeat(600) + 'fin' : 'Paul : Tour ' + i,
+  );
+  lines.push('Paul : Oui', 'Paul : Oui');
+  const raw = lines.join('\n');
+  await addChat(draft, raw, 'Famille');
+  const source = draft.sources[0],
+    original = payload(draft);
+  assert.equal(original.messages.length, 1802);
+  assert.equal(prepare(original).material.extraits[750].texte, '🎄'.repeat(600) + 'fin');
+  assert.deepEqual(
+    original.messages.slice(-2).map((m) => m.text),
+    ['Oui', 'Oui'],
+  );
+  delete source.messages;
+  source.selected = [];
+  assert.throws(() => payload(draft), /réimporte/);
+  await addChat(draft, raw, 'Copie');
+  assert.equal(source.id, draft.sources[0].id);
+  assert.deepEqual(payload(draft), original);
 });
 test('a questionnaire alone supplies witnesses for the story, missing data is reported', () => {
   const d = blank();

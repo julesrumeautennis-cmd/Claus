@@ -7,6 +7,7 @@ export const blank = () => ({
   menu: '',
   place: '',
   ritual: '',
+  duo: '',
   tone: 'complice',
 });
 export const key = 'noel-2026-histoire-v2';
@@ -14,59 +15,23 @@ export const digest = async (text) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
-const norm = (m) => JSON.stringify([m.person, m.date, clean(m.text)]);
-// Spread the window through the discussion and retain voices that write less often.
-export function selectMessages(messages, limit, group = (m) => m.person) {
-  if (messages.length <= limit) return messages;
-  const buckets = new Map();
-  for (let i = 0; i < messages.length; i++) {
-    const g = group(messages[i]);
-    if (!buckets.has(g)) buckets.set(g, []);
-    buckets.get(g).push(i);
-  }
-  const selected = new Set();
-  const pick = (lo, hi, indexes) => {
-    let best = indexes[lo],
-      score = -1;
-    for (let k = lo; k < hi; k++) {
-      const i = indexes[k],
-        s = messages[i].text,
-        weight = Math.min(s.length, 155) + (s.match(/\p{L}{5,}/gu) || []).slice(0, 8).length * 5;
-      if (weight > score) {
-        score = weight;
-        best = i;
-      }
-    }
-    return best;
-  };
-  const entries = [...buckets.values()].sort((a, b) => a.length - b.length);
-  let budget = limit;
-  for (let j = 0; j < entries.length && budget; j++) {
-    const indexes = entries[j],
-      slots = Math.min(indexes.length, Math.max(1, Math.floor(budget / (entries.length - j))));
-    for (let k = 0; k < slots; k++)
-      selected.add(
-        pick(
-          Math.floor((k * indexes.length) / slots),
-          Math.floor(((k + 1) * indexes.length) / slots),
-          indexes,
-        ),
-      );
-    budget -= slots;
-  }
-  return [...selected].sort((a, b) => a - b).map((i) => messages[i]);
-}
 export async function addChat(draft, raw, name, dateOrder = 'auto') {
-  if (draft.sources.length >= 6)
-    throw Error('Tu peux réunir jusqu’à six discussions dans un récit.');
   const parsed = parseChat(raw, dateOrder);
   if (!parsed.length)
     throw Error(
       'Aucun message reconnu. Colle une ligne par message, par exemple « Alex : Je prends les cartes ».',
     );
-  const signature = await digest(parsed.map(norm).join('\n'));
-  if (draft.sources.some((s) => s.signature === signature))
-    throw Error('Cette conversation est déjà dans ton histoire.');
+  const signature = 'v3:' + (await digest(JSON.stringify(parsed)));
+  let existing = draft.sources.find((s) => s.signature === signature);
+  if (!existing && draft.sources.some((s) => !s.messages && !s.signature.startsWith('v3:'))) {
+    const previous = await digest(
+      parsed.map((m) => JSON.stringify([m.person, m.date, clean(m.text)])).join('\n'),
+    );
+    existing = draft.sources.find((s) => !s.messages && s.signature === previous);
+  }
+  if (existing?.messages) throw Error('Cette conversation est déjà dans ton histoire.');
+  if (!existing && draft.sources.length >= 6)
+    throw Error('Tu peux réunir jusqu’à six discussions dans un récit.');
   const counts = new Map();
   for (const m of parsed) counts.set(m.person, (counts.get(m.person) || 0) + 1);
   const authors = [...counts].map(([raw, count]) => ({ raw, count }));
@@ -74,6 +39,14 @@ export async function addChat(draft, raw, name, dateOrder = 'auto') {
     throw Error(
       'Ce groupe est très grand. Choisis un extrait avec les personnes qui seront à table.',
     );
+  const indexes = new Map(authors.map((a, i) => [a.raw, i]));
+  const messages = parsed.map((m) => ({ a: indexes.get(m.person), date: m.date, text: m.text }));
+  if (existing) {
+    existing.signature = signature;
+    existing.messages = messages;
+    delete existing.selected;
+    return existing;
+  }
   const id = uid(),
     mapping = {};
   for (const [i, author] of authors.entries()) {
@@ -90,21 +63,17 @@ export async function addChat(draft, raw, name, dateOrder = 'auto') {
     }
     mapping[i] = g.id;
   }
-  const indexes = new Map(authors.map((a, i) => [a.raw, i]));
-  const selected = selectMessages(parsed, 220).map((m) => ({
-    a: indexes.get(m.person),
-    date: m.date,
-    text: m.text.slice(0, 300),
-  }));
-  draft.sources.push({
+  const source = {
     id,
     name: name.trim().slice(0, 90) || 'Conversation',
     signature,
     count: parsed.length,
     authors,
     mapping,
-    selected,
-  });
+    messages,
+  };
+  draft.sources.push(source);
+  return source;
 }
 export function removeSource(draft, id) {
   draft.sources = draft.sources.filter((s) => s.id !== id);
@@ -121,21 +90,22 @@ export function payload(draft) {
       'Deux invités portent le même nom. Ajoute un surnom, ou associe leurs messages à une seule fiche.',
     );
   const ids = new Map(active.map((g, i) => [g.id, i])),
-    seen = new Set(),
     messages = [];
   for (const s of draft.sources) {
-    for (const m of s.selected) {
+    if (!s.messages)
+      throw Error(
+        'Retourne à la conversation et réimporte « ' + s.name + ' » pour lire le texte intégral.',
+      );
+    for (const m of s.messages) {
       const person = ids.get(s.mapping[m.a]);
       if (person === undefined) continue;
-      const fingerprint = JSON.stringify([person, m.date, clean(m.text)]);
-      if (seen.has(fingerprint)) continue;
-      seen.add(fingerprint);
-      messages.push({ person, text: m.text, source: s.name });
+      messages.push({ person, text: m.text, source: s.name, date: m.date });
     }
   }
   return {
     people: active.map((g) => ({ name: g.name.trim(), trait: g.trait.trim() })),
-    messages: selectMessages(messages, 56, (m) => JSON.stringify([m.source, m.person])),
+    messages,
+    duo: draft.duo?.trim() || '',
     tone: draft.tone,
     menu: draft.menu.trim(),
     place: draft.place.trim(),

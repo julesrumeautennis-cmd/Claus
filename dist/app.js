@@ -1,3 +1,4 @@
+import { saveArchive, restoreArchive, discardArchive, pruneArchives } from './archives.js';
 import { icon } from './icons.js';
 import { readExport } from './import.js';
 import { blank, key, addChat, removeSource, payload } from './session.js';
@@ -34,20 +35,38 @@ let processor = 'serveur de cette application',
 try {
   const previous = JSON.parse(sessionStorage.getItem(key) || 'null');
   if (previous?.draft) {
-    draft = previous.draft;
+    draft = { ...blank(), ...previous.draft };
+    await Promise.all(
+      draft.sources.filter((s) => s.archived).map((s) => restoreArchive(s).catch(() => {})),
+    );
     result = previous.result;
     furthest = previous.furthest || 1;
   }
 } catch {}
-fetch('/api/info')
-  .then((r) => r.json())
-  .then((x) => {
-    processor = x.processor || processor;
-  })
-  .catch(() => {});
+void pruneArchives().catch(() => {});
+try {
+  const info = await fetch('/api/info');
+  if (info.ok) processor = (await info.json()).processor || processor;
+} catch {}
+async function archive(source) {
+  try {
+    await saveArchive(source);
+    source.archived = true;
+  } catch {
+    source.archived = false;
+    toast('Stockage local indisponible. Garde cette page ouverte jusqu’au récit.');
+  }
+}
 function persist() {
   try {
-    sessionStorage.setItem(key, JSON.stringify({ draft, furthest, result }));
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({
+        draft: { ...draft, sources: draft.sources.map(({ messages, selected, ...meta }) => meta) },
+        furthest,
+        result,
+      }),
+    );
   } catch {
     toast('Le navigateur garde ce brouillon en mémoire jusqu’à la fermeture de la page.');
   }
@@ -119,7 +138,7 @@ function sourceRows() {
   return draft.sources
     .map(
       (s) =>
-        `<div class="source"><div class="source-tick">✓</div><div><strong>${h(s.name)}</strong><small>${s.count} message${s.count > 1 ? 's' : ''} · ${s.authors.length} auteur${s.authors.length > 1 ? 's' : ''}</small></div><button class="round" data-act="remove-source" data-id="${s.id}" aria-label="Retirer ${h(s.name)}">${asset('x', 16)}</button></div>`,
+        `<div class="source"><div class="source-tick">✓</div><div><strong>${h(s.name)}</strong><small>${s.count} message${s.count > 1 ? 's' : ''} · ${s.authors.length} auteur${s.authors.length > 1 ? 's' : ''}${s.messages ? '' : ' · Réimporte ce fichier pour lire tous ses messages'}</small></div><button class="round" data-act="remove-source" data-id="${s.id}" aria-label="Retirer ${h(s.name)}">${asset('x', 16)}</button></div>`,
     )
     .join('');
 }
@@ -156,11 +175,16 @@ function guestStep() {
   return `<h1 tabindex="-1">Qui passe à table&nbsp;?</h1><p class="intro">Garde les invités du réveillon. Pour un portrait qui tombe juste, donne-moi le petit détail qui trahit chacun.</p><div class="guest-list">${draft.guests.map(guestRow).join('')}</div>${button('Ajouter un invité', 'add-guest', 'outline')}${mapping()}${notice()}<div class="step-foot">${button('Continuer')}</div>`;
 }
 function mealStep() {
-  return `<h1 tabindex="-1">Qu’est-ce qu’on mange&nbsp;?</h1><p class="intro">Le menu et le décor me donnent de quoi planter la scène. Tu peux laisser une réponse ouverte.</p>${field('Au menu', 'menu', 'Ex. Huîtres, raclette et la fameuse bûche glacée', 350)}${field('Ça se passe où ?', 'place', 'Ex. Chez Papi, dans la véranda trop chauffée', 350)}${field('Le rituel qui revient chaque année', 'ritual', 'Ex. On ouvre les cadeaux par ordre d’âge. Tout le monde triche.', 350, true)}${notice()}<div class="step-foot">${button('Continuer')}</div>`;
+  return `<h1 tabindex="-1">Qu’est-ce qu’on mange&nbsp;?</h1><p class="intro">Le menu et le décor me donnent de quoi planter la scène. Tu peux laisser une réponse ouverte.</p>${field('Au menu', 'menu', 'Ex. Huîtres, raclette et la fameuse bûche glacée', 350)}${field('Ça se passe où ?', 'place', 'Ex. Chez Papi, dans la véranda trop chauffée', 350)}${field('Le rituel qui revient chaque année', 'ritual', 'Ex. On ouvre les cadeaux par ordre d’âge. Tout le monde triche.', 350, true)}${field('Quel duo faut-il regarder à table ? <i>Facultatif</i>', 'duo', 'Ex. Quand Jo sort les cartes, Anna recompte toujours les points. Comment ça se passe chez vous ?', 350, true)}${notice()}<div class="step-foot">${button('Continuer')}</div>`;
 }
 function toneStep() {
   const count = draft.guests.filter((g) => g.included).length;
-  return `<h1 tabindex="-1">Je le raconte comment&nbsp;?</h1><p class="intro">Choisis la voix de Claus pour ton réveillon.</p><div class="choices">${tones.map(([id, emoji, title, subtitle, color]) => choice('tone', id, emoji, title, subtitle, color, draft.tone === id)).join('')}</div><div class="recap">${santa()}<div><strong>${count} invité${count > 1 ? 's' : ''} à table</strong><small>Quatre actes, les portraits et la chute du soir.</small></div></div><p class="privacy-small">En lançant l’écriture, tu envoies les réponses et une sélection d’extraits au ${h(processor)}. Choisis des échanges que ta famille accepte de partager.</p>${notice()}<div class="step-foot">${button('Écrire mon réveillon', 'generate')}</div>`;
+  const ids = new Set(draft.guests.filter((g) => g.included).map((g) => g.id));
+  const total = draft.sources.reduce(
+    (sum, s) => sum + s.authors.reduce((n, a, i) => n + (ids.has(s.mapping[i]) ? a.count : 0), 0),
+    0,
+  );
+  return `<h1 tabindex="-1">Je le raconte comment&nbsp;?</h1><p class="intro">Choisis la voix de Claus pour ton réveillon.</p><div class="choices">${tones.map(([id, emoji, title, subtitle, color]) => choice('tone', id, emoji, title, subtitle, color, draft.tone === id)).join('')}</div><div class="recap">${santa()}<div><strong>${count} invité${count > 1 ? 's' : ''} à table</strong><small>${total ? total.toLocaleString('fr') + ' messages à lire · ' : ''}Quatre actes et les portraits.</small></div></div><p class="privacy-small">En lançant l’écriture, tu envoies tes réponses et tous les messages texte des auteurs retenus au service suivant : ${h(processor)}. Choisis des échanges que ta famille accepte de partager.</p>${notice()}<div class="step-foot">${button('Écrire mon réveillon', 'generate')}</div>`;
 }
 function writing() {
   return `<header class="nav">${brand()}</header><main class="writing" id="content"><div class="writing-avatar">${santa()}</div><h1 tabindex="-1">Claus écrit ton réveillon<span class="dots">…</span></h1><p>Ton histoire prend forme à partir des invités, du menu et des indices que tu as choisis.</p><div class="activity" aria-hidden="true"><i></i></div><small>La rédaction peut prendre quelques minutes.</small>${button('Revenir à mes réponses', 'cancel', 'link')}</main>`;
@@ -179,7 +203,7 @@ function storyText() {
 }
 function storyPage() {
   const { story, refs, names } = result;
-  return `<header class="nav">${brand()}${button('Partager le récit', 'share-story', 'blue small')}</header><main class="story-page" id="content"><div class="byline">${santa()}<span>Une fiction de Claus · Noël 2026</span></div><h1 tabindex="-1">${h(story.title)}</h1><p class="lede">${h(story.opening)}</p><details class="cast" open><summary>Les invités à table</summary><div>${story.cast.map((p) => `<p><b>${h(names[p.person])}</b> ${h(p.line)}</p>`).join('')}</div></details>${story.acts
+  return `<header class="nav">${brand()}${button('Partager le récit', 'share-story', 'blue small')}</header><main class="story-page" id="content"><div class="byline">${santa()}<span>Une fiction de Claus · Noël 2026</span></div><h1 tabindex="-1">${h(story.title)}</h1><p class="lede">${h(story.opening)}</p>${result.lecture ? `<p class="privacy-small">${h(result.lecture.writer)} · ${result.lecture.messages} messages lus${result.lecture.blocks ? ` en ${result.lecture.blocks} blocs par ${h(result.lecture.reader)}` : ''}</p>` : ''}<details class="cast" open><summary>Les invités à table</summary><div>${story.cast.map((p) => `<p><b>${h(names[p.person])}</b> ${h(p.line)}</p>`).join('')}</div></details>${story.acts
     .map(
       (a, i) =>
         `<article><span class="stage">${acts[i]}</span><h2>${h(a.title)}</h2><p>${h(a.body)}</p><details class="clues"><summary>Ce qui a inspiré la scène</summary>${Array.from(
@@ -239,20 +263,29 @@ async function ingestFiles(files) {
   retryFiles = [];
   busy = true;
   const mark = seq,
-    copy = structuredClone(draft),
+    copy = {
+      ...draft,
+      guests: structuredClone(draft.guests),
+      sources: draft.sources.map((s) => ({ ...s })),
+    },
     list = [...files];
   const status = document.querySelector('#drop strong');
   const orderSelect = document.querySelector('#order');
   if (orderSelect) orderSelect.disabled = true;
   if (status) status.textContent = 'Lecture du fichier…';
   try {
+    const added = [];
     for (const f of list)
-      await addChat(
-        copy,
-        await readExport(f),
-        f.name.replace(/\.(txt|zip)$/i, '').replace(/^_chat$/i, 'Groupe de famille'),
-        copy.order || 'auto',
+      added.push(
+        await addChat(
+          copy,
+          await readExport(f),
+          f.name.replace(/\.(txt|zip)$/i, '').replace(/^_chat$/i, 'Groupe de famille'),
+          copy.order || 'auto',
+        ),
       );
+    if (seq !== mark) return;
+    await Promise.all(added.map(archive));
     if (seq !== mark) return;
     draft = copy;
     persist();
@@ -276,12 +309,13 @@ async function ingestFiles(files) {
 }
 async function pasteChat() {
   if (!scratch.trim()) throw Error('Colle quelques messages avec le prénom de chaque auteur.');
-  await addChat(
+  const added = await addChat(
     draft,
     scratch,
     'Messages copiés ' + (draft.sources.length + 1),
     draft.order || 'auto',
   );
+  await archive(added);
   scratch = '';
   persist();
 }
@@ -307,6 +341,7 @@ async function next() {
       !p.menu &&
       !p.place &&
       !p.ritual &&
+      !p.duo &&
       !p.people.some((g) => g.trait)
     )
       throw Error(
@@ -456,7 +491,7 @@ document.addEventListener('click', async (e) => {
     if (a === 'privacy') {
       modal(
         'Tes données',
-        `<p>Les exports sont lus dans ton navigateur. Quand tu demandes ton récit, les noms, les réponses et jusqu’à 56 extraits choisis dans les conversations sont envoyés au ${h(processor)}. Cette application ne conserve aucun historique de récits sur son serveur.</p><p>Le brouillon et le résultat sont gardés dans cet onglet. « Nouveau réveillon » efface cette session. Le partage et le téléchargement incluent le récit et les portraits, sans la rubrique des extraits sources.</p>${draft.method || result ? button('Effacer cette session', 'reset', 'outline') : ''}`,
+        `<p>Les exports sont lus dans ton navigateur. Quand tu demandes ton récit, les noms, les réponses et tous les messages texte des auteurs retenus sont transmis pour génération (${h(processor)}). Cette application ne conserve aucun historique de récits sur son serveur.</p><p>Le brouillon et le résultat sont gardés dans cet onglet. Les conversations sont chiffrées dans le navigateur avec une clé propre à la session. Elles expirent après sept jours. « Nouveau réveillon » efface cette session. Le partage et le téléchargement incluent le récit et les portraits, sans la rubrique des extraits sources.</p>${draft.method || result ? button('Effacer cette session', 'reset', 'outline') : ''}`,
       );
     }
     if (a === 'add-paste') {
@@ -471,6 +506,7 @@ document.addEventListener('click', async (e) => {
       }
     }
     if (a === 'remove-source') {
+      await discardArchive(id).catch(() => {});
       removeSource(draft, id);
       persist();
       render();
@@ -511,9 +547,7 @@ document.addEventListener('click', async (e) => {
       render();
     }
     if (a === 'revise') {
-      result = null;
-      furthest = 3;
-      go(3);
+      go(draft.sources.some((s) => !s.messages) ? 2 : 3);
     }
     if (a === 'share-app') {
       if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
@@ -532,6 +566,7 @@ document.addEventListener('click', async (e) => {
       );
     if (a === 'confirm-reset') {
       dialog.close();
+      await Promise.all(draft.sources.map((s) => discardArchive(s.id).catch(() => {})));
       draft = blank();
       scratch = '';
       result = null;

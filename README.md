@@ -1,64 +1,58 @@
-# Noël 2026
+# Claus · Noël 2026
 
-Une web app en français pour transformer une conversation de famille en histoire du prochain réveillon. Chaque visiteur arrive sur une page d’accueil, lance son propre questionnaire et reçoit une fiction en quatre actes, les portraits des invités et une chute à partager.
+Une web app en français qui transforme des conversations de famille et un questionnaire en fiction du prochain réveillon. Elle raconte une soirée en quatre actes avec un portrait par invité, des indices consultables et une chute à partager.
 
-## Preview
+## Lancer la preview
 
-Ouvrir [Noël 2026 sur localhost](http://localhost:2026/). Sur cette machine, le modèle et son moteur sont déjà installés dans le dossier ignoré `.runtime/`. Pour relancer le site depuis le dépôt, utiliser Node.js 22 ou ultérieur.
-
-```sh
-npm start
-```
-
-Sur un nouveau Mac Apple Silicon avec suffisamment de mémoire pour le modèle, préparer une fois le moteur de génération. L’installation télécharge environ 5,2 Go et vérifie les empreintes SHA-256. Le dépôt Git contient l’application et le prompt. Le poids du modèle reste sur la machine de service.
+Avec Node.js 22 ou ultérieur, créer le fichier de configuration une fois, depuis la racine du dépôt.
 
 ```sh
-npm run model:setup
-npm start
+cp -n .env.example .env
 ```
 
-Le premier appel de génération lance llama.cpp sur une interface privée. Le modèle se met en veille après trois minutes d’inactivité. Le visiteur utilise uniquement son navigateur. [Ministral 3 8B Instruct](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512) · [Poids GGUF officiels](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF) · [llama.cpp](https://github.com/ggml-org/llama.cpp)
+Renseigner `OPENROUTER_API_KEY` dans `.env`, puis lancer `npm start` et ouvrir [localhost:2026](http://localhost:2026/). Le serveur relit la configuration des modèles à chaque génération. Les variables d’environnement du processus ont priorité. Le fichier privé est exclu de Git et de l’image Docker.
 
 ## Le parcours
 
-1. **Point de départ.** Choisir WhatsApp, du texte copié ou un souvenir. L’exemple fictif de l’accueil illustre le résultat et reste indépendant des données de l’utilisateur.
-2. **Conversation.** Charger jusqu’à six discussions en TXT ou ZIP, ou coller des lignes au format `Léa : Je prends l’appareil à raclette.` Le mode souvenir permet de commencer avec une anecdote. Le guide d’import est accessible sur l’écran du fichier. [Aide WhatsApp](https://faq.whatsapp.com/1180414079177245/)
-3. **Invités.** Choisir les personnes présentes, associer les alias et compléter les profils par un trait ou un détail. Un invité peut être ajouté même s’il n’a jamais écrit dans le groupe.
-4. **Repas.** Indiquer le menu, le lieu et un rituel familial.
-5. **Ton.** Choisir complice, piquant ou tendre. « Écrire mon réveillon » déclenche la génération. Chaque scène du résultat permet de retrouver les éléments qui l’ont inspirée. Le partage et le téléchargement exportent une version lisible sans la rubrique des sources.
+1. Choisir un export WhatsApp, du texte copié ou un souvenir. Pour WhatsApp, exporter la discussion sans médias et sélectionner le TXT ou le ZIP. Claus accepte jusqu’à six discussions de 12 Mio chacune. [Aide WhatsApp](https://faq.whatsapp.com/1180414079177245/)
+2. Vérifier les noms, associer les alias de plusieurs conversations et choisir les personnes à table. Une personne silencieuse peut être ajoutée à la main.
+3. Décrire le menu, le lieu, un rituel ou un duo dont les réactions sont reconnaissables. Choisir le ton complice, piquant ou tendre.
+4. Lancer l’écriture. Le rapport indique le modèle et le nombre de messages lus. Les sources de chaque scène sont consultables sur place. Le téléchargement et le partage contiennent uniquement la fiction et les portraits.
 
-## Comment Claus écrit
+## Lecture et rédaction
 
-Les fondateurs de What Brandon Thinks expliquent avoir donné une voix identifiable à leur personnage. Leur point de départ était de révéler les comportements familiers dans un groupe d’amis. La FAQ documente un parcours court, le choix de la messagerie et la vérification des noms avant le rapport. L’accueil et le questionnaire publics ont été consultés pour observer les pastilles animées, le défilement des messages, les boutons en relief et la progression question par question. Les sources consultées ne révèlent pas leur prompt interne. [Récit du fondateur sur Reddit](https://www.reddit.com/r/WhatBrandonThinks/comments/1xj9hq5/how_it_started_vs_how_its_going_i_built_brandon/) · [Histoire du produit](https://www.whatbrandonthinks.com/about) · [FAQ](https://www.whatbrandonthinks.com/faq) · [Questionnaire public](https://www.whatbrandonthinks.com/fr/setup)
+Le navigateur lit le fichier sur place, reconnaît les messages textuels et applique les exclusions d’auteurs. Il transmet les messages retenus avec leur auteur, leur date si disponible et leur conversation. Un export identique est détecté à l’import. Deux exports partiellement superposés peuvent faire apparaître le même échange deux fois.
 
-Le [prompt de Claus](./prompts/claus.md) donne au narrateur une place à table et une situation d’écriture précise. Il ouvre sur un geste, fait revenir un détail de l’apéro au dessert et ajuste la force des piques au ton choisi. Le titre, le chapeau, les portraits, les quatre actes et la chute sont écrits par le modèle à chaque génération. Les scènes sont présentées comme une fiction. La présence d’un extrait établit la provenance du détail, sans valider l’événement imaginé.
+Pour un dossier qui tient dans le budget de rédaction, **Claude Sonnet 5.5** reçoit le questionnaire et tout le texte en un appel. Pour une grande archive, **Gemini 3.8 Flash** lit tous les blocs dans l’ordre et prépare des fiches de lecture. Chaque citation est vérifiée contre le texte de son bloc. Claus condense à nouveau les fiches si nécessaire, puis Claude écrit avec les fiches et le questionnaire. Le serveur interrompt la génération si une fiche échoue. Les seuils sont calculés en octets de JSON UTF-8 et laissent de la place au prompt et à la réponse. [Claude Sonnet 5.5](https://openrouter.ai/anthropic/claude-sonnet-5.5) · [Gemini 3.8 Flash](https://openrouter.ai/google/gemini-3.8-flash)
 
-## Données et architecture
+Le [prompt de Claus](./prompts/claus.md) demande des interactions entre convives, un détail qui change de sens au cours du repas et des références pour chaque acte. Il distingue les indices du chat des événements imaginés. L’interface s’inspire du parcours public de What Brandon Thinks. [Histoire du produit](https://www.whatbrandonthinks.com/about) · [FAQ](https://www.whatbrandonthinks.com/faq)
 
-- `dist/engine.js` et `dist/import.js` lisent les exports dans le navigateur. Le ZIP et le TXT d’origine restent sur l’appareil du visiteur.
-- `dist/session.js` détecte les copies d’un export, prépare les auteurs et retient des extraits répartis dans le fil. Le dossier envoyé à la génération contient au plus 56 extraits de 300 caractères, avec leur provenance. Les alias et les exclusions sont appliqués avant cette transmission. Des périodes agrégées ou des surnoms différents peuvent empêcher de reconnaître un doublon.
-- La liste d’invités, les extraits présélectionnés, le brouillon et le résultat sont conservés dans le `sessionStorage` de l’onglet. L’application propose un effacement explicite. Une ancienne liste locale d’invités peut être reprise au premier écran sur le même navigateur.
-- `POST /api/story` traite chaque requête indépendamment. Le serveur Node valide le dossier, prépare les références et appelle le modèle. Les expressions présentes dans les messages sont des données pour le prompt. Le serveur de l’application n’écrit ni conversations ni récits en base ou dans des fichiers.
-- `lib/story.mjs` contrôle les identifiants des convives et des sources, les quatre actes et la complétude des champs. Le serveur peut demander une seconde rédaction en cas de sortie structurée invalide. En cas d’indisponibilité, le visiteur conserve ses réponses et peut réessayer.
-- `lib/model.mjs` gère llama.cpp ou une API de génération compatible. Une clé éphémère protège le moteur local. Les grands groupes et les longs exports sont résumés par sélection d’extraits avant l’écriture.
+## Données
 
-## Hébergement pour plusieurs visiteurs
+Le brouillon et le récit restent dans le stockage de session de l’onglet. Les transcriptions sont chiffrées dans IndexedDB avec une clé dans ce stockage de session. Le navigateur efface les archives expirées à l’ouverture suivante, après sept jours. « Nouveau réveillon » permet d’effacer la session. Les anciens brouillons créés avec la sélection d’extraits demandent de réimporter le fichier original. L’ancien récit reste consultable.
 
-Le serveur Node sert les fichiers publics et la route de génération. Pour une instance accessible depuis Internet, configurer son adresse publique, un domaine avec HTTPS et un processus Node durable derrière un reverse proxy. Si la machine d’hébergement ne dispose pas du moteur local, fournir une API de modèle capable de traiter `POST /chat/completions` avec `response_format.type = json_schema`. Le modèle et les éventuelles clés se configurent une seule fois côté hébergeur.
+Le clic sur « Écrire mon réveillon » envoie le dossier au serveur puis, en mode OpenRouter, aux fournisseurs utilisés pour la génération. Le serveur Node garde le dossier en mémoire pendant la requête. Pour régler la conservation côté fournisseur, consulter les [paramètres de confidentialité OpenRouter](https://openrouter.ai/settings/privacy).
 
-| Variable | Usage |
+## Configuration du serveur
+
+| Variable | Rôle |
 | --- | --- |
-| `HOST` | Interface réseau de Node, par défaut `127.0.0.1`. Utiliser `0.0.0.0` derrière le proxy. |
-| `PORT` | Port de l’application, par défaut `2026`. |
-| `PUBLIC_ORIGIN` | Origine HTTPS canonique telle que `https://noel.exemple.fr`. Elle sert à vérifier l’origine des requêtes. |
-| `MODEL_BASE_URL` | Adresse de l’API de génération, comprenant son préfixe éventuel `/v1`. Sans cette variable, le serveur utilise le modèle local. |
-| `MODEL_NAME` | Nom attendu par l’API distante. |
-| `MODEL_API_KEY` | Secret serveur si le fournisseur en a besoin. Le navigateur ne reçoit pas cette clé. |
-| `MAX_STORIES` | Nombre de rédactions simultanées acceptées par processus. Valeur par défaut de trois. |
-| `LLAMA_PORT` | Port privé de llama.cpp, par défaut `19266`. |
+| `OPENROUTER_API_KEY` | Active OpenRouter. Clé privée côté serveur. |
+| `MODEL_NAME` | Modèle de rédaction. La configuration proposée utilise `anthropic/claude-sonnet-5.5`. |
+| `READING_MODEL` | Modèle de lecture des grandes archives. La configuration proposée utilise `google/gemini-3.8-flash`. |
+| `WRITER_INPUT_BYTES`, `READER_INPUT_BYTES` | Budgets du dossier et des blocs. Adapter ces valeurs au contexte du modèle utilisé. |
+| `MODEL_BASE_URL`, `MODEL_API_KEY` | Point de terminaison alternatif compatible avec les sorties structurées de Chat Completions et clé correspondante. |
+| `HOST`, `PORT`, `PUBLIC_ORIGIN` | Variables du processus HTTP. Par défaut, écoute en boucle locale sur 2026. Pour une écoute réseau, définir l’origine publique canonique et terminer HTTPS sur le proxy. |
+| `MAX_STORIES` | Nombre de générations simultanées par processus, trois par défaut. |
 
-La configuration effectivement testée utilise le moteur local sur Mac et la preview sur le port 2026. Une configuration distante confie les extraits et le questionnaire à son fournisseur. Aucun service public n’a été déployé.
+Sans configuration distante, le mode local utilise llama.cpp et Ministral 3 8B sur Mac Apple Silicon. `npm run model:setup` installe environ 5,2 Go de fichiers dans le répertoire ignoré `.runtime/`. [Modèle Ministral](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512) · [llama.cpp](https://github.com/ggml-org/llama.cpp)
 
-## Vérification
+## Tests et livraison
 
-Lancer `npm test` pour vérifier les formats d’export, le ZIP, les alias, les exclusions, les limites de sélection, l’indépendance des dossiers et les références du rapport. Le parcours a également été vérifié en navigateur sur mobile et sur ordinateur. Les visuels de personnages sont originaux et générés avec ImageGen. [Crédits des avatars](./dist/assets/licenses/illustrations.md)
+`npm test` vérifie notamment le parsing des exports, les alias, les exclusions, la lecture intégrale, la synthèse des archives longues et l’isolation des requêtes. Les tests de CI utilisent un fournisseur simulé.
+
+Chaque PR vers `main` exécute les tests sous Node 22 et 24, construit le conteneur et vérifie ses routes HTTP. Le contrôle agrégé `CI` est requis pour fusionner. Après fusion, GitHub Actions reteste le commit sur `main` et publie l’image testée sous `ghcr.io/julesrumeautennis-cmd/claus:<SHA du commit>`. Pour lancer cette image en local avec une clé configurée, remplacer SHA_DU_COMMIT par celui de la livraison.
+
+```sh
+docker run --rm --env-file .env -e PUBLIC_ORIGIN=http://localhost:2026 -p 127.0.0.1:2026:2026 ghcr.io/julesrumeautennis-cmd/claus:SHA_DU_COMMIT
+```

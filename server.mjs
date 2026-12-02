@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, extname, sep } from 'node:path';
 import { prepare, writeStory, InputError } from './lib/story.mjs';
-import { shutdownModel, locationLabel } from './lib/model.mjs';
+import { modelConfig } from './lib/config.mjs';
+import { shutdownModel } from './lib/model.mjs';
 const root = fileURLToPath(new URL('./dist/', import.meta.url)),
   port = Number(process.env.PORT || 2026),
   host = process.env.HOST || '127.0.0.1';
@@ -33,7 +34,7 @@ const server = http.createServer(async (req, res) => {
     )
       return json(403, { error: 'Adresse inconnue.' });
     if (target.pathname === '/api/info' && req.method === 'GET')
-      return json(200, { processor: locationLabel });
+      return json(200, { processor: modelConfig().processor });
     if (target.pathname === '/api/story' && req.method === 'POST') {
       const same = allowedOrigin || 'http://' + req.headers.host;
       if (
@@ -50,7 +51,8 @@ const server = http.createServer(async (req, res) => {
       let bytes = 0;
       for await (const chunk of req) {
         bytes += chunk.length;
-        if (bytes > 96000) return json(413, { error: 'Le dossier est trop volumineux.' });
+        if (bytes > 144 * 1024 * 1024)
+          return json(413, { error: 'Le dossier est trop volumineux.' });
         chunks.push(chunk);
       }
       let data;
@@ -59,17 +61,17 @@ const server = http.createServer(async (req, res) => {
       } catch {
         return json(400, { error: 'Questionnaire illisible.' });
       }
-      prepare(data);
+      const dossier = prepare(data);
       if (active >= Number(process.env.MAX_STORIES || 3))
         return json(429, { error: 'Plusieurs récits sont en cours. Réessaie dans un instant.' });
       const controller = new AbortController(),
-        deadline = setTimeout(() => controller.abort(), 300000);
+        deadline = setTimeout(() => controller.abort(), 30 * 60 * 1000);
       res.once('close', () => {
         if (!res.writableEnded) controller.abort();
       });
       active++;
       try {
-        return json(200, await writeStory(data, controller.signal));
+        return json(200, await writeStory(dossier, controller.signal));
       } catch (err) {
         return json(503, {
           error:
