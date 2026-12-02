@@ -49,17 +49,16 @@ function sampleChat(copy) {
     '</div>'
   );
 }
-export function landing(resume) {
+export const libraryLink = '<a class="outline library-link" href="#mes-rapports">Mes rapports <span aria-hidden="true">→</span></a>';
+export function landing() {
   return (
     '<header class="nav">' +
     brand() +
-    '<button class="blue small" data-act="start">' +
-    (resume ? 'Reprendre' : 'Commencer') +
-    '</button></header><main id="content">' +
-    '<section class="hero">' +
+    libraryLink +
+    '</header><main id="content"><section class="hero">' +
     cluster() +
     '<h1>Envoie ton chat de famille.<br><span>Je te raconte ton réveillon.</span></h1><p>Donne-moi vos messages, le menu et deux ou trois dossiers.<br class="desktop"> Je t’écris l’histoire du repas, de l’apéro à la bûche.</p><button class="blue big" data-act="start">' +
-    (resume ? 'Reprendre mon réveillon' : 'Raconte-moi mon Noël') +
+    'Nouveau réveillon <span aria-hidden="true">→</span>' +
     '</button></section>' +
     '<section class="preview" aria-label="Exemple fictif de conversation et de récit"><div class="chat-window"><div class="chat-head"><span class="group-emoji">🎄</span><div><strong>Noël chez Mamie</strong><small>Groupe de famille · exemple fictif</small></div><span class="wa-small">' +
     chatLogo +

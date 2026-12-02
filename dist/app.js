@@ -1,3 +1,4 @@
+import { deleteReport, getReport, listReports, saveReport } from './report-library.js';
 import { guestDictation } from './dictation.js';
 import { animateDinner } from './dinner.js';
 import { requestStory } from './story-request.js';
@@ -5,7 +6,7 @@ import { saveArchive, restoreArchive, discardArchive, pruneArchives } from './ar
 import { icon } from './icons.js';
 import { readExport } from './import.js';
 import { blank, key, addChat, removeSource, payload } from './session.js';
-import { landing, brand, santa, chatLogo } from './landing.js';
+import { landing, brand, santa, chatLogo, libraryLink } from './landing.js';
 import { ChatDateError, uid } from './engine.js';
 
 const root = document.querySelector('#root'),
@@ -47,6 +48,8 @@ let draft = blank(),
   catalog = null,
   seq = 0;
 let readingBudgets;
+let libraryCards = [], archivedReport = null, libraryStatus = '', routeVersion = 0;
+const archiveFailure = 'Le navigateur n’a pas pu archiver ce rapport. Ton récit reste dans cet onglet.';
 const readingNotes = new Map();
 let processor = 'serveur de cette application',
   toastTimer;
@@ -61,6 +64,9 @@ try {
     furthest = previous.furthest || 1;
   }
 } catch {}
+if (result && !result.archived) {
+  await archiveCurrent().catch(() => toast(archiveFailure));
+}
 void pruneArchives().catch(() => {});
 try {
   const info = await fetch('/api/info');
@@ -117,25 +123,50 @@ function modal(title, body) {
   dialog.innerHTML = `<div class="dialog-head"><h2>${title}</h2><button class="round" aria-label="Fermer" data-act="close">${asset('x')}</button></div>${body}`;
   if (!dialog.open) dialog.showModal();
 }
-function linkTo(n) {
-  const hash = n === 0 ? '' : n === 6 ? '#histoire' : '#etape-' + n;
-  if (location.hash !== hash) {
-    history.pushState({}, '', location.pathname + hash);
-  }
-  step = n;
-  render();
-  window.scrollTo({ top: 0, behavior: 'instant' });
-  root.querySelector('main h1')?.focus({ preventScroll: true });
+async function archiveCurrent() {
+  const current = result;
+  if (!current || current.archived) return;
+  const id = await saveReport(current).catch(() => { throw Error(archiveFailure); });
+  current.reportId = id;
+  current.archived = true;
+  if (result === current) persist();
 }
-function route() {
+function linkTo(n) {
+  const hash = n === 0 ? '' : n === 6 ? '#histoire' : n === 7 ? '#mes-rapports' : '#etape-' + n;
+  if (location.hash !== hash) history.pushState({}, '', location.pathname + hash);
+  void route(true);
+}
+async function route(focusHeading = false) {
+  const version = ++routeVersion;
   const path = location.hash;
-  step =
-    path === '#histoire' && result
-      ? 6
-      : /^#etape-[1-5]$/.test(path)
-        ? Math.min(+path.slice(-1), furthest)
-        : 0;
+  const archive = /^#rapport\/([a-f0-9-]+)$/.exec(path);
+  archivedReport = null;
+  if (path === '#mes-rapports' || archive) {
+    step = archive ? 8 : 7;
+    libraryCards = [];
+    libraryStatus = 'Chargement…';
+    render();
+    try {
+      const data = archive ? await getReport(archive[1]) : await listReports();
+      if (version !== routeVersion) return;
+      libraryStatus = '';
+      if (archive) {
+        archivedReport = data;
+        if (!data) libraryStatus = 'Ce rapport est introuvable dans ce navigateur.';
+      } else libraryCards = data;
+    } catch {
+      if (version !== routeVersion) return;
+      libraryStatus = 'Impossible d’ouvrir les archives dans ce navigateur.';
+    }
+  } else {
+    step = path === '#histoire' && result ? 6 : /^#etape-[1-5]$/.test(path)
+      ? Math.min(+path.slice(-1), furthest) : 0;
+  }
   render();
+  if (focusHeading) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    root.querySelector('main h1')?.focus({ preventScroll: true });
+  }
 }
 function go(n) {
   furthest = Math.max(furthest, n);
@@ -273,7 +304,7 @@ function startWriting(input) {
   };
 }
 function storyText() {
-  const { story } = result;
+  const { story, names } = step === 8 ? archivedReport : result;
   return [
     story.title,
     'Une fiction personnalisée de Noël 2026',
@@ -281,11 +312,27 @@ function storyText() {
     ...story.acts.map((a) => a.body),
     story.lastLine,
     'Les invités dans cette fiction',
-    ...story.cast.map((p) => result.names[p.person] + ' — ' + p.line),
+    ...story.cast.map((p) => names[p.person] + ' — ' + p.line),
   ].join('\n\n');
 }
-function storyPage() {
-  const { story, refs, names } = result;
+function libraryPage() {
+  const colors = ['honey', 'rose', 'mint', 'lilac'];
+  const icons = ['🎁', '💌', '🎄', '✨'];
+  const date = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  const cards = libraryCards.map((c, index) => {
+    const color = (libraryCards.length - 1 - index) % colors.length;
+    return `<a href="#rapport/${h(c.id)}" class="report-card ${colors[color]}"><span class="card-icon" aria-hidden="true">${icons[color]}</span><span><strong>${h(c.title)}</strong><small>${h(c.guests.join(', '))}</small><small>Archivé le ${h(date.format(c.savedAt))}</small></span></a>`;
+  }).join('');
+  return `<header class="nav">${brand()}</header><main class="report-library" id="content">
+    <h1 tabindex="-1">Mes rapports</h1><p class="intro">Tes réveillons enregistrés dans ce navigateur.</p>
+    ${libraryStatus ? `<p role="status">${h(libraryStatus)}</p>` : ''}
+    <div class="report-grid">${cards}<button class="report-card" data-act="start"><span class="new-icon">${asset('plus')}</span><strong>Nouveau réveillon</strong></button></div>
+    ${!result && draft.method ? button('Reprendre mon brouillon', 'resume', 'link draft-link') : ''}
+    ${result && !result.archived ? '<a href="#histoire" class="draft-link">Revoir le rapport de cet onglet</a>' : ''}
+  </main>`;
+}
+function storyPage(data, archived = false) {
+  const { story, refs, names, lecture } = data;
   const quotes = (ids) => [...new Set(ids || [])]
     .filter((id) => refs?.[id])
     .map((id) => `<blockquote><b>${h(refs[id].label)}</b>${h(refs[id].text)}</blockquote>`).join('');
@@ -294,16 +341,15 @@ function storyPage() {
     ${p.observation ? `<p>${h(p.observation)}</p><details class="clues"><summary>Voir les messages</summary>${quotes(p.refs)}</details>` : ''}
     <p><b>Le pari de Claus.</b> ${h(p.line)}</p></section>`).join('');
   const sources = story.acts.map((a) => `<section><h3>${h(a.title)}</h3>${quotes(a.refs)}</section>`).join('');
-  return `<header class="nav">${brand()}${button('Partager le récit', 'share-story', 'blue small')}</header>
+  return `<header class="nav">${brand()}${libraryLink}</header>
     <main class="story-page" id="content"><div class="byline">${santa()}<span>Une fiction de Claus · Noël 2026</span></div>
     <h1 tabindex="-1">${h(story.title)}</h1><p class="lede">${h(story.opening)}</p>
     <div class="narrative">${story.acts.map((a) => `<article><p>${h(a.body)}</p></article>`).join('')}</div>
     <div class="punch">${santa()}<p>${h(story.lastLine)}</p></div>
     <details class="cast"><summary>Les invités sous la loupe</summary>${portraits}</details>
     <details class="clues scene-sources"><summary>Ce qui a inspiré l’histoire</summary>${sources}</details>
-    ${result.lecture ? `<p class="privacy-small">${h(result.lecture.writer)} · ${result.lecture.messages} messages lus${result.lecture.blocks ? ` par ${h(result.lecture.reader)}` : ''}</p>` : ''}
-    <div class="story-actions">${button('Télécharger le récit', 'download', 'blue')}${button('Modifier mes réponses', 'revise', 'outline')}${button('Nouveau réveillon', 'reset', 'link')}</div></main>`;
-
+    ${lecture ? `<p class="privacy-small">${h(lecture.writer)} · ${lecture.messages} messages lus${lecture.blocks ? ` par ${h(lecture.reader)}` : ''}</p>` : ''}
+    <div class="story-actions">${button('Télécharger le récit', 'download', 'blue')}${button('Partager', 'share-story', 'outline')}${archived ? '' : button('Modifier mes réponses', 'revise', 'outline')}${button('Nouveau réveillon', 'start', 'outline')}${archived ? button('Supprimer ce rapport', 'delete-report', 'link') : ''}</div></main>`;
 }
 function render() {
   voice.cancel();
@@ -312,8 +358,15 @@ function render() {
   retryFiles = [];
   seq++;
   if (!step) {
-    root.innerHTML = landing(furthest > 1 || draft.method || result);
+    root.innerHTML = landing();
     document.title = 'Noël 2026 · Ton réveillon raconté par Claus';
+    return;
+  }
+  if (step === 7 || step === 8) {
+    if (step === 7) root.innerHTML = libraryPage();
+    else if (archivedReport) root.innerHTML = storyPage(archivedReport, true);
+    else root.innerHTML = `<header class="nav">${brand()}${libraryLink}</header><main class="report-library" id="content"><h1>Rapport archivé</h1><p role="status">${h(libraryStatus)}</p></main>`;
+    document.title = (archivedReport?.story.title || 'Mes rapports') + ' · Noël 2026';
     return;
   }
   if (task) {
@@ -321,7 +374,7 @@ function render() {
     return;
   }
   if (step === 6 && result) {
-    root.innerHTML = storyPage();
+    root.innerHTML = storyPage(result);
     document.title = result.story.title + ' · Noël 2026';
     return;
   }
@@ -457,6 +510,8 @@ async function generate() {
   try {
     stopWriting = startWriting(input);
     root.querySelector('h1')?.focus({ preventScroll: true });
+    await archiveCurrent();
+    controller.signal.throwIfAborted();
     const data = await requestStory(
       input,
       readingBudgets,
@@ -469,10 +524,13 @@ async function generate() {
     if (task !== controller) return;
     result = {
       ...data,
+      reportId: crypto.randomUUID(),
       names: Object.fromEntries(input.people.map((g, i) => ['P' + (i + 1), g.name])),
     };
-    task = null;
     persist();
+    await archiveCurrent().catch(() => toast(archiveFailure));
+    if (task !== controller) return;
+    task = null;
     linkTo(6);
   } catch (e) {
     if (task !== controller) return;
@@ -480,6 +538,19 @@ async function generate() {
     render();
     error(e.name === 'AbortError' ? 'La rédaction a été interrompue.' : e.message);
   }
+}
+async function newDinner() {
+  await archiveCurrent();
+  cancel();
+  const oldSources = draft.sources;
+  readingNotes.clear();
+  draft = blank();
+  scratch = '';
+  result = null;
+  furthest = 1;
+  persist();
+  linkTo(1);
+  await Promise.all(oldSources.map((source) => discardArchive(source.id).catch(() => {})));
 }
 function cancel() {
   task?.abort();
@@ -490,7 +561,7 @@ async function share(story) {
   if (navigator.share) {
     try {
       await navigator.share(
-        story ? { title: result.story.title, text } : { title: 'Noël 2026', url: text },
+        story ? { title: (archivedReport || result).story.title, text } : { title: 'Noël 2026', url: text },
       );
       return;
     } catch (e) {
@@ -553,6 +624,14 @@ root.addEventListener('change', (e) => {
     persist();
   }
 });
+document.querySelector('.skip').addEventListener('click', (event) => {
+  event.preventDefault();
+  const main = root.querySelector('main');
+  if (main) {
+    main.tabIndex = -1;
+    main.focus();
+  }
+});
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
@@ -576,7 +655,21 @@ document.addEventListener('click', async (e) => {
       linkTo(0);
     }
     if (a === 'start') {
-      linkTo(result ? 6 : Math.min(furthest, 5));
+      if (draft.method && !result) {
+        modal('Recommencer le questionnaire ?', `<p>Ton brouillon en cours sera remplacé. Tes rapports archivés restent disponibles.</p><div class="modal-actions">${button('Garder mon brouillon', 'close', 'outline')}${button('Recommencer', 'fresh', 'blue')}</div>`);
+      } else await newDinner();
+    }
+    if (a === 'fresh') { dialog.close(); await newDinner(); }
+    if (a === 'resume') linkTo(Math.min(furthest, 5));
+    if (a === 'delete-report' && archivedReport) {
+      modal('Supprimer ce rapport ?', `<p>« ${h(archivedReport.story.title)} » sera effacé des archives de ce navigateur.</p><div class="modal-actions">${button('Annuler', 'close', 'outline')}${button('Supprimer', 'confirm-delete-report', 'blue')}</div>`);
+    }
+    if (a === 'confirm-delete-report' && step === 8 && archivedReport) {
+      const id = location.hash.slice('#rapport/'.length);
+      await deleteReport(id);
+      if (result?.reportId === id) { result = null; persist(); }
+      dialog.close();
+      linkTo(7);
     }
     if (a === 'back') {
       linkTo(Math.max(0, step - 1));
@@ -599,7 +692,7 @@ document.addEventListener('click', async (e) => {
     if (a === 'privacy') {
       modal(
         'Tes données',
-        `<p>Les exports sont lus dans ton navigateur. Quand tu demandes ton récit, les noms, les réponses et tous les messages texte des auteurs retenus sont transmis pour génération (${h(processor)}). Cette application ne conserve aucun historique de récits sur son serveur.</p><p>Le brouillon et le résultat sont gardés dans cet onglet. Les conversations sont chiffrées dans le navigateur avec une clé propre à la session. Elles expirent après sept jours. « Nouveau réveillon » efface cette session. Le partage et le téléchargement incluent le récit et les portraits, sans la rubrique des extraits sources.</p>${draft.method || result ? button('Effacer cette session', 'reset', 'outline') : ''}`,
+        `<p>Les exports sont lus dans ton navigateur. Quand tu demandes ton récit, les noms, les réponses et tous les messages texte des auteurs retenus sont transmis pour génération (${h(processor)}). Cette application ne conserve aucun historique de récits sur son serveur.</p><p>Le brouillon reste dans cet onglet. Les rapports terminés, leurs portraits et leurs extraits cités sont archivés dans ce navigateur. Tu peux les supprimer depuis « Mes rapports ». Les conversations sont chiffrées dans le navigateur avec une clé propre à la session. Elles expirent après sept jours. « Nouveau réveillon » ouvre un questionnaire vide. Le partage et le téléchargement incluent le récit et les portraits, sans la rubrique des extraits sources.</p>${draft.method || result ? button('Effacer cette session', 'reset', 'outline') : ''}`,
       );
     }
     if (a === 'add-paste') {
@@ -669,8 +762,8 @@ document.addEventListener('click', async (e) => {
     if (a === 'download') download();
     if (a === 'reset')
       modal(
-        'Commencer un nouveau réveillon ?',
-        `<p>L’histoire et les réponses de cet onglet seront effacées. Tu peux télécharger ton récit avant de recommencer.</p><div class="modal-actions">${button('Garder mon récit', 'close', 'outline')}${button('Recommencer', 'confirm-reset', 'blue')}</div>`,
+        'Effacer cette session ?',
+        `<p>Le brouillon et le résultat de cet onglet seront effacés. Tu peux supprimer tes rapports archivés depuis « Mes rapports ».</p><div class="modal-actions">${button('Garder mon récit', 'close', 'outline')}${button('Effacer la session', 'confirm-reset', 'blue')}</div>`,
       );
     if (a === 'confirm-reset') {
       dialog.close();
@@ -706,10 +799,10 @@ window.addEventListener('pagehide', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) voice.cancel();
 });
-window.addEventListener('popstate', () => {
+window.addEventListener('hashchange', () => {
   cancel();
   if (dialog.open) dialog.close();
-  route();
+  void route(true);
 });
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog) {

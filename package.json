@@ -6,9 +6,13 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/*.test.mjs",
-    "model:setup": "node scripts/install-model.mjs"
+    "model:setup": "node scripts/install-model.mjs",
+    "test:archives": "node --test test/browser/archives.mjs"
   },
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2"
   }
 }
