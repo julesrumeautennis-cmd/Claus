@@ -1,0 +1,30 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "dist",
+  "functions": {
+    "api/claus.mjs": {
+      "maxDuration": 300,
+      "includeFiles": "prompts/claus.md"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/:operation(info|story|read|compose)",
+      "destination": "/api/claus?operation=:operation"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
+        }
+      ]
+    }
+  ]
+}

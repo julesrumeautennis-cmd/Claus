@@ -1,3 +1,4 @@
+import { requestStory } from './story-request.js';
 import { saveArchive, restoreArchive, discardArchive, pruneArchives } from './archives.js';
 import { icon } from './icons.js';
 import { readExport } from './import.js';
@@ -30,6 +31,7 @@ let draft = blank(),
   scratch = '',
   catalog = null,
   seq = 0;
+let readingBudgets;
 let processor = 'serveur de cette application',
   toastTimer;
 try {
@@ -46,7 +48,11 @@ try {
 void pruneArchives().catch(() => {});
 try {
   const info = await fetch('/api/info');
-  if (info.ok) processor = (await info.json()).processor || processor;
+  if (info.ok) {
+    const settings = await info.json();
+    processor = settings.processor || processor;
+    readingBudgets = settings.readingBudgets;
+  }
 } catch {}
 async function archive(source) {
   try {
@@ -358,14 +364,7 @@ async function generate() {
   render();
   window.scrollTo(0, 0);
   try {
-    const r = await fetch('/api/story', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-      signal: controller.signal,
-    });
-    const data = await r.json();
-    if (!r.ok) throw Error(data.error || 'Claus n’a pas terminé le récit. Réessaie.');
+    const data = await requestStory(input, readingBudgets, controller.signal);
     if (task !== controller) return;
     result = {
       ...data,
