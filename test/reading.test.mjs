@@ -101,3 +101,19 @@ test('a failed synopsis keeps the verified notes available and cancellation is r
     controller.signal.throwIfAborted();
   }), { name: 'AbortError' });
 });
+
+test('the editor changes only requested prose and keeps citations and other scenes intact', async () => {
+  const { editContinuity } = await import('../lib/intrigue.mjs');
+  const story = { title:'Le vote', opening:'Qui coupe ?', lastLine:'La tarte.',
+    acts: ['A','B','C','D'].map(body=>({body,refs:['M1']})) };
+  const material = { indices: [{ id:'M1' }], convives:[], ton:'piquant' };
+  const mock = async ({ model, material }) => model === 'lecteur'
+    ? { corrections: [{passage:'3',consigne:'Montrer le vote.'}, {passage:'chute',consigne:'En annoncer le résultat.'}] }
+    : { '3': 'Jo retourne les bulletins.', chute: 'Élu à la vaisselle.', '1':'intrus' };
+  const edited = await editContinuity(story,material,{M1:{text:'On vote.'}},
+    {router:true, reader:'lecteur'},signal,mock);
+  assert.deepEqual(edited.acts.map(a=>a.body), ['A','B','Jo retourne les bulletins.','D']);
+  assert.deepEqual(edited.acts[2].refs,['M1']);
+  assert.equal(edited.lastLine,'Élu à la vaisselle.');
+  assert.equal(story.lastLine,'La tarte.');
+});

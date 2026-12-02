@@ -144,7 +144,9 @@ test('OpenRouter reads even a short chat with Flash-Lite, reuses its notes and w
     const data = JSON.parse(prompt.messages[1].content);
     calls.push(prompt.model);
     let answer;
-    if (prompt.model === reader && data.indices) {
+    if (prompt.model === reader && data.texte) {
+      answer = { corrections: [] };
+    } else if (prompt.model === reader && data.indices) {
       answer = Object.fromEntries(
         ['questionDuSoir', 'initiative', 'malentendu', 'retournement', 'consequence'].map((k) => [k, 'Intrigue fictive.']),
       );
@@ -201,5 +203,5 @@ test('OpenRouter reads even a short chat with Flash-Lite, reuses its notes and w
   const onlyMemory = await run();
   assert.equal(onlyMemory.lecture.reader, null);
   assert.equal(onlyMemory.story.cast[0].observation, '');
-  assert.deepEqual(calls, [reader, reader, writer, reader, writer, reader, reader, writer, reader, reader, writer, writer]);
+  assert.deepEqual(calls, [reader, reader, writer, reader, reader, writer, reader, reader, reader, writer, reader, reader, reader, writer, reader, writer]);
 });
