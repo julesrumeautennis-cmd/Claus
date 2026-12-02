@@ -1,7 +1,8 @@
+import { digest } from './session.js';
 import { prepare } from './story-input.js';
 import { planReading } from './read-plan.js';
 
-export async function requestStory(input, budgets, signal, onProgress = () => {}) {
+export async function requestStory(input, budgets, signal, onProgress = () => {}, notesCache) {
   async function post(operation, body) {
     const response = await fetch('/api/' + operation, {
       method: 'POST',
@@ -33,9 +34,20 @@ export async function requestStory(input, budgets, signal, onProgress = () => {}
         ? 'Claus rassemble les indices du repas.'
         : 'Lecture du bloc ' + (blocks + 1) + ' de la conversation…',
     );
-    const answer = await post('read', { group, reducing });
+    const cacheKey =
+      notesCache && budgets.chatReader
+        ? await digest(JSON.stringify([budgets.chatReader, reducing, group]))
+        : null;
+    signal.throwIfAborted();
+    let notes = cacheKey && notesCache.get(cacheKey);
+    if (!notes) {
+      const answer = await post('read', { group, reducing });
+      notes = answer.indices;
+      signal.throwIfAborted();
+      if (cacheKey) notesCache.set(cacheKey, notes);
+    }
     if (!reducing) blocks++;
-    return answer.indices;
+    return notes;
   };
   let reading = await planReading(material, budgets, read);
   if (!reading.blocks) {

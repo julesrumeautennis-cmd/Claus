@@ -55,3 +55,18 @@ test('an unverified batch fails the whole story', async () => {
   });
   await assert.rejects(readConversation(material, config, signal, call), /invérifiable/);
 });
+
+test('a reply joined to a quote keeps only the original words and the original speaker', async () => {
+  const material = { ...frame, extraits: [
+    { id: 'M1', texte: 'Sur le côté sec !', auteur: 'Lou', source: 'Famille' },
+    { id: 'M2', texte: 'Je prends le carton.', auteur: 'Jo', source: 'Famille' },
+  ] };
+  const read = async () => ({ indices: [
+    { id: 'M1', detail: 'Lou précise le côté.', citation: 'Sur le côté sec !\nJe prends le carton.' },
+    { id: 'M2', detail: 'Une invention', citation: 'Sur le côté sec !' },
+  ] });
+  const result = await readConversation(material, { ...config, chatReader: 'lecteur' }, signal, read);
+  assert.deepEqual(result.material.indices, [
+    { id: 'M1', detail: 'Lou précise le côté.', citation: 'Sur le côté sec !', auteur: 'Lou' },
+  ]);
+});

@@ -17,6 +17,7 @@ export default {
     const operation = url.searchParams.get('operation') || url.pathname.split('/').pop();
     const config = modelConfig();
     const readingBudgets = {
+      chatReader: config.chatReader,
       writerBytes: Math.min(config.writerBytes, 1000000),
       readerBytes: Math.min(config.readerBytes, 500000),
     };
