@@ -26,11 +26,13 @@ export default {
       return json(405, { error: 'Utilise le formulaire pour créer un récit.' });
     const origins = [
       process.env.PUBLIC_ORIGIN,
+      process.env.PUBLIC_ALIAS_ORIGIN,
       ...[process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
         .filter(Boolean)
         .map((host) => 'https://' + host),
     ];
     if (
+      !request.headers.get('Origin') ||
       !origins.includes(request.headers.get('Origin')) ||
       !request.headers.get('Content-Type')?.startsWith('application/json')
     )
