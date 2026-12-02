@@ -160,6 +160,7 @@ test('OpenRouter reads even a short chat with Flash-Lite, reuses its notes and w
             id: 'M1',
             citation: form.messages[0].text,
             detail: 'Jo se propose.',
+            geste: 'Transforme une discussion en action quand la décision tarde.',
           },
         ],
       };
@@ -168,6 +169,8 @@ test('OpenRouter reads even a short chat with Flash-Lite, reuses its notes and w
       if (form.messages.length) {
         assert.equal(data.extraits, undefined);
         assert.equal(data.indices[0].auteur, 'Jo');
+        assert.match(data.indices[0].detail, /discussion en action/);
+        assert.equal(data.indices[0].citation, undefined);
         assert.equal(data.synopsisDeFiction.consequence, 'Intrigue fictive.');
       }
       answer = {
