@@ -12,12 +12,30 @@ const stamp =
   /^\[?(\d{1,4})[.\/-](\d{1,2})[.\/-](\d{2,4})(?:,?\s+(?:à\s+)?|,)(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap]\.?\s?m\.?)?\]?\s*(?:[-–]\s*)?(.*)$/i;
 const media =
   /^(?:[<\[]?(?:m[eé]dia (?:omis|non inclus)|(?:image|vid[eé]o|audio|sticker|document|gif|media) omitted|m[eé]dias? omis|ce message a [eé]t[eé] supprim[eé]|this message was deleted)[>\]]?|.*\((?:fichier joint|file attached)\))\s*$/i;
-export function parseChat(raw, order = 'dmy') {
+export class ChatDateError extends Error {}
+
+// The first messages can be ambiguous on their own. Use dates from the whole export.
+function detectOrder(lines) {
+  let dayFirst = false,
+    monthFirst = false;
+  for (const line of lines) {
+    const hit = line.trim().match(stamp);
+    if (!hit || hit[1].length === 4) continue;
+    const a = Number(hit[1]),
+      b = Number(hit[2]);
+    if (a > 12 && a <= 31 && b >= 1 && b <= 12) dayFirst = true;
+    if (b > 12 && b <= 31 && a >= 1 && a <= 12) monthFirst = true;
+    if (dayFirst && monthFirst) break;
+  }
+  return monthFirst && !dayFirst ? 'mdy' : 'dmy';
+}
+export function parseChat(raw, order = 'auto') {
   const lines = String(raw).replace(invisible, '').replace(/\r\n?/g, '\n').split('\n');
+  const defaultOrder = order === 'auto' ? detectOrder(lines) : order;
   const timed = lines.some((line) => stamp.test(line.trim()));
   const output = [];
   let active = null;
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     const hit = timed && line.trim().match(stamp);
     if (timed && !hit) {
       if (active && line.trim()) active.text += '\n' + line.trim();
@@ -29,13 +47,22 @@ export function parseChat(raw, order = 'dmy') {
       let [, a, b, c, h, min, period, body] = hit;
       let year, month, day;
       if (a.length === 4) [year, month, day] = [a, b, c];
-      else [year, month, day] = [c, order === 'mdy' ? a : b, order === 'mdy' ? b : a];
+      else {
+        let layout = defaultOrder;
+        if (order === 'auto' && +a > 12) layout = 'dmy';
+        else if (order === 'auto' && +b > 12) layout = 'mdy';
+        [year, month, day] = layout === 'mdy' ? [c, a, b] : [c, b, a];
+      }
       if (year.length === 2) year = '20' + year;
       let hour = Number(h);
+      if (hour > 23 || +min > 59 || (period && (hour < 1 || hour > 12)))
+        throw new Error(`Heure illisible à la ligne ${index + 1} (${h}:${min}).`);
       if (period) hour = (hour % 12) + (/p/i.test(period) ? 12 : 0);
       const dt = new Date(Date.UTC(+year, +month - 1, +day));
-      if (dt.getUTCMonth() !== +month - 1 || dt.getUTCDate() !== +day || hour > 23 || +min > 59)
-        throw new Error('Date illisible. Vérifiez l’ordre du jour et du mois.');
+      if (dt.getUTCMonth() !== +month - 1 || dt.getUTCDate() !== +day)
+        throw new ChatDateError(
+          `Date illisible à la ligne ${index + 1} (${a}/${b}/${c}). ${order === 'auto' ? 'Vérifie cette date dans le fichier texte.' : 'Essaie la détection automatique dans « Format des dates du chat ».'}`,
+        );
       date =
         year +
         '-' +

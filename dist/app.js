@@ -2,7 +2,7 @@ import { icon } from './icons.js';
 import { readExport } from './import.js';
 import { blank, key, addChat, removeSource, payload } from './session.js';
 import { landing, brand, santa, chatLogo } from './landing.js';
-import { uid } from './engine.js';
+import { ChatDateError, uid } from './engine.js';
 
 const root = document.querySelector('#root'),
   dialog = document.querySelector('#dialog');
@@ -25,6 +25,7 @@ let draft = blank(),
   furthest = 1,
   task = null,
   busy = false,
+  retryFiles = [],
   scratch = '',
   catalog = null,
   seq = 0;
@@ -142,7 +143,7 @@ function sourceStep() {
             1100,
             true,
           );
-  return `<h1 tabindex="-1">${title}</h1><p class="intro">${type === 'memory' ? 'Une scène précise suffit. Tu présenteras les invités juste après.' : 'Tu choisiras ensuite les personnes qui seront vraiment à table.'}</p>${type !== 'memory' ? `<div class="switcher"><button data-act="switch" data-id="file" aria-pressed="${type === 'file'}">Fichier</button><button data-act="switch" data-id="paste" aria-pressed="${type === 'paste'}">Texte copié</button></div>` : ''}${input}${type !== 'memory' ? '<details class="date-format"><summary>Format des dates du chat</summary><select id="order" aria-label="Format des dates"><option value="dmy">Jour / mois / année</option><option value="mdy">Mois / jour / année</option></select></details>' : ''}<div class="source-list">${sourceRows()}</div>${notice()}<div class="step-foot">${button('Continuer')}</div>`;
+  return `<h1 tabindex="-1">${title}</h1><p class="intro">${type === 'memory' ? 'Une scène précise suffit. Tu présenteras les invités juste après.' : 'Tu choisiras ensuite les personnes qui seront vraiment à table.'}</p>${type !== 'memory' ? `<div class="switcher"><button data-act="switch" data-id="file" aria-pressed="${type === 'file'}">Fichier</button><button data-act="switch" data-id="paste" aria-pressed="${type === 'paste'}">Texte copié</button></div>` : ''}${input}${type !== 'memory' ? '<details class="date-format"><summary>Format des dates du chat</summary><select id="order" aria-label="Format des dates"><option value="auto">Détection automatique</option><option value="dmy">Jour / mois / année</option><option value="mdy">Mois / jour / année</option></select><p>En cas d’ambiguïté, la détection automatique utilise jour / mois.</p></details>' : ''}<div class="source-list">${sourceRows()}</div>${notice()}<div class="step-foot">${button('Continuer')}</div>`;
 }
 function guestRow(g, i) {
   return `<div class="guest-row ${g.included ? '' : 'off'}"><div class="guest-top"><label class="include"><input type="checkbox" data-guest="included" data-id="${g.id}" ${g.included ? 'checked' : ''}><span class="checkmark">${asset('check', 14)}</span><span>${g.included ? 'À table' : 'Absent du repas'}</span></label>${g.manual ? `<button data-act="remove-guest" data-id="${g.id}" class="round" aria-label="Retirer cet invité">${asset('x', 15)}</button>` : ''}</div><label class="field compact"><span>Prénom ou surnom</span><input aria-label="Prénom du convive ${i + 1}" data-guest="name" data-id="${g.id}" maxlength="60" value="${h(g.name)}" placeholder="Ex. Mamie Jo" ${g.included ? '' : 'disabled'}></label><label class="field compact"><span>Son caractère ou sa petite manie <i>Facultatif</i></span><input data-guest="trait" data-id="${g.id}" maxlength="200" value="${h(g.trait)}" placeholder="Ex. Arrive toujours avec son propre couteau à fromage" ${g.included ? '' : 'disabled'}></label></div>`;
@@ -192,6 +193,7 @@ function storyPage() {
     )}<div class="punch">${santa()}<p>${h(story.lastLine)}</p></div><div class="story-actions">${button('Télécharger le récit', 'download', 'blue')}${button('Modifier mes réponses', 'revise', 'outline')}${button('Nouveau réveillon', 'reset', 'link')}</div></main>`;
 }
 function render() {
+  retryFiles = [];
   seq++;
   if (!step) {
     root.innerHTML = landing(furthest > 1 || draft.method || result);
@@ -213,7 +215,7 @@ function render() {
     `<main class="step enter" id="content"><div class="step-by">${santa()}<span>Claus</span></div>${[startOptions, sourceStep, guestStep, mealStep, toneStep][step - 1]()}</main>`;
   if (step === 2) {
     const select = document.querySelector('#order');
-    if (select) select.value = draft.order || 'dmy';
+    if (select) select.value = draft.order || 'auto';
     wireDrop();
   }
 }
@@ -233,12 +235,15 @@ function wireDrop() {
   drop.querySelector('input').onchange = (e) => ingestFiles(e.target.files);
 }
 async function ingestFiles(files) {
-  if (busy) return;
+  if (busy || !files.length) return;
+  retryFiles = [];
   busy = true;
   const mark = seq,
     copy = structuredClone(draft),
     list = [...files];
   const status = document.querySelector('#drop strong');
+  const orderSelect = document.querySelector('#order');
+  if (orderSelect) orderSelect.disabled = true;
   if (status) status.textContent = 'Lecture du fichier…';
   try {
     for (const f of list)
@@ -246,7 +251,7 @@ async function ingestFiles(files) {
         copy,
         await readExport(f),
         f.name.replace(/\.(txt|zip)$/i, '').replace(/^_chat$/i, 'Groupe de famille'),
-        copy.order || 'dmy',
+        copy.order || 'auto',
       );
     if (seq !== mark) return;
     draft = copy;
@@ -255,10 +260,17 @@ async function ingestFiles(files) {
     toast('Conversation ajoutée.');
   } catch (e) {
     if (seq === mark) {
+      if (e instanceof ChatDateError) {
+        retryFiles = list;
+        if (orderSelect) orderSelect.closest('details').open = true;
+      }
+      const picker = document.querySelector('#file');
+      if (picker) picker.value = '';
       if (status) status.textContent = 'Choisir un fichier';
       error(e.message);
     }
   } finally {
+    if (orderSelect) orderSelect.disabled = false;
     busy = false;
   }
 }
@@ -268,7 +280,7 @@ async function pasteChat() {
     draft,
     scratch,
     'Messages copiés ' + (draft.sources.length + 1),
-    draft.order || 'dmy',
+    draft.order || 'auto',
   );
   scratch = '';
   persist();
@@ -398,6 +410,7 @@ root.addEventListener('change', (e) => {
   if (el.id === 'order') {
     draft.order = el.value;
     persist();
+    if (retryFiles.length) void ingestFiles(retryFiles);
   }
   if (el.dataset.map) {
     const s = draft.sources.find((s) => s.id === el.dataset.map);

@@ -56,7 +56,7 @@ export function selectMessages(messages, limit, group = (m) => m.person) {
   }
   return [...selected].sort((a, b) => a - b).map((i) => messages[i]);
 }
-export async function addChat(draft, raw, name, dateOrder = 'dmy') {
+export async function addChat(draft, raw, name, dateOrder = 'auto') {
   if (draft.sources.length >= 6)
     throw Error('Tu peux réunir jusqu’à six discussions dans un récit.');
   const parsed = parseChat(raw, dateOrder);
