@@ -1,0 +1,14 @@
+{
+  "name": "noel-2026",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "model:setup": "node scripts/install-model.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,80 @@
+name: Claus
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+
+  image:
+    name: Vérifier le conteneur
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t claus:test .
+      - name: Démarrer le serveur et vérifier les routes
+        run: |
+          docker run -d --name claus -p 127.0.0.1:2026:2026 -e PUBLIC_ORIGIN=http://localhost:2026 claus:test
+          curl --retry 12 --retry-all-errors --retry-delay 1 -fsS http://localhost:2026/api/info | jq -e '.processor | type == "string"'
+          curl -fsS http://localhost:2026/ | grep -q 'id="root"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:2026/.env)" = 404
+      - name: Conserver l’image vérifiée pour la livraison
+        if: github.event_name == 'push'
+        run: docker save claus:test | gzip > "${RUNNER_TEMP}/claus.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: image-claus
+          path: ${{ runner.temp }}/claus.tar.gz
+          retention-days: 1
+
+  ci:
+    name: CI
+    needs: [tests, image]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exiger tous les tests et le conteneur
+        env:
+          TESTS: ${{ needs.tests.result }}
+          IMAGE: ${{ needs.image.result }}
+        run: test "$TESTS" = success && test "$IMAGE" = success
+
+  publish:
+    name: Livrer sur GHCR
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-claus
+      - name: Publier l’image testée pour ce commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker load -i claus.tar.gz
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag claus:test "$image:$GITHUB_SHA"
+          docker push "$image:$GITHUB_SHA"

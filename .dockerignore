@@ -1,0 +1,9 @@
+**
+!package.json
+!server.mjs
+!dist/
+!dist/**
+!lib/
+!lib/**
+!prompts/
+!prompts/**
