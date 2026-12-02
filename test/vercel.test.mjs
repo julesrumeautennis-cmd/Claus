@@ -8,6 +8,7 @@ test('the deployed browser and functions read every block then reconnect citatio
   const model = 'http://model.invalid/v1';
   const env = {
     PUBLIC_ORIGIN: origin,
+    PUBLIC_ALIAS_ORIGIN: 'https://claus.example-vercel.app',
     MODEL_BASE_URL: model,
     WRITER_INPUT_BYTES: '4200',
     READER_INPUT_BYTES: '4096',
@@ -25,6 +26,14 @@ test('the deployed browser and functions read every block then reconnect citatio
     new Request(origin + '/api/story', { method: 'POST', body: '{}' }),
   );
   assert.equal(denied.status, 403);
+  const alias = await api.fetch(
+    new Request(origin + '/api/story', {
+      method: 'POST',
+      headers: { Origin: env.PUBLIC_ALIAS_ORIGIN, 'Content-Type': 'application/json' },
+      body: '{}',
+    }),
+  );
+  assert.equal(alias.status, 400);
   const seen = new Map();
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url.startsWith('/api/')) {
