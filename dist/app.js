@@ -1,827 +1,551 @@
-import { demoMeal, emptyMeal } from './demo.js';
-import { readMeal, saveMeal } from './store.js';
-import { analyze, allMessages, directPairs, sourceLabel, plural, uid } from './engine.js';
 import { icon } from './icons.js';
-import { startImport } from './import.js';
+import { readExport } from './import.js';
+import { blank, key, addChat, removeSource, payload } from './session.js';
+import { landing, brand, santa, chatLogo } from './landing.js';
+import { uid } from './engine.js';
 
-export const esc = (s) =>
-  String(s ?? '').replace(
+const root = document.querySelector('#root'),
+  dialog = document.querySelector('#dialog');
+const h = (value) =>
+  String(value ?? '').replace(
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
-const $ = (s) => document.querySelector(s),
-  dialog = $('#modal'),
-  content = $('#modal-content');
-const pages = {
-  overview: ['Vue d’ensemble', 'grid'],
-  guests: ['Convives', 'users'],
-  sources: ['Conversations', 'chat'],
-  report: ['Rapport du repas', 'book'],
-};
-let saved = null,
-  storeError = '';
-try {
-  saved = await readMeal();
-} catch {
-  storeError =
-    'Le stockage du navigateur est indisponible. Autorisez-le pour enregistrer votre carnet.';
-}
-let meal = saved || demoMeal(),
-  results = [],
-  messages = [],
-  reading = null,
-  aiBusy = false,
-  menu = false,
+const asset = (name, size = 20) => icon(name, size);
+const stages = ['Point de départ', 'La conversation', 'Les invités', 'Le repas', 'Le ton'];
+const acts = ['À l’apéro', 'À table', 'Au dessert', 'Sur le pas de la porte'];
+const tones = [
+  ['complice', '😉', 'Complice', 'Le cousin à qui tu glisses tes commentaires à mi-voix.', 'mint'],
+  ['piquant', '🌶️', 'Bien piquant', 'Les petites manies de chacun passent sur le gril.', 'peach'],
+  ['tendre', '🫶', 'Tendre', 'Les gestes discrets et les détails qui font votre Noël.', 'pink'],
+];
+let draft = blank(),
+  result = null,
+  step = 0,
+  furthest = 1,
+  task = null,
+  busy = false,
+  scratch = '',
+  catalog = null,
+  seq = 0;
+let processor = 'serveur de cette application',
   toastTimer;
-const dateFormat = (s, short = false) =>
-  s
-    ? new Intl.DateTimeFormat(
-        'fr-FR',
-        short
-          ? { day: 'numeric', month: 'short', year: 'numeric' }
-          : { day: 'numeric', month: 'long', year: 'numeric' },
-      ).format(new Date(s.slice(0, 10) + 'T12:00:00'))
-    : '';
-const page = () =>
-  Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
-const guest = (id) => meal.guests.find((g) => g.id === id);
-const source = (id) => meal.sources.find((s) => s.id === id);
-const btn = (action, label, cls = 'soft', ic = '', id = '') =>
-  '<button class="' +
-  cls +
-  '" data-do="' +
-  action +
-  '" data-id="' +
-  esc(id) +
-  '">' +
-  (ic ? icon(ic, 17) : '') +
-  label +
-  '</button>';
-const link = (key, title, cls = 'textlink') =>
-  '<a href="#' + key + '" class="' + cls + '">' + title + '</a>';
-function nav(key) {
-  return (
-    '<a href="#' +
-    key +
-    '" class="nav-item ' +
-    (page() === key ? 'active' : '') +
-    '" ' +
-    (page() === key ? 'aria-current="page"' : '') +
-    '>' +
-    icon(pages[key][1]) +
-    pages[key][0] +
-    '</a>'
-  );
+try {
+  const previous = JSON.parse(sessionStorage.getItem(key) || 'null');
+  if (previous?.draft) {
+    draft = previous.draft;
+    result = previous.result;
+    furthest = previous.furthest || 1;
+  }
+} catch {}
+fetch('/api/info')
+  .then((r) => r.json())
+  .then((x) => {
+    processor = x.processor || processor;
+  })
+  .catch(() => {});
+function persist() {
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ draft, furthest, result }));
+  } catch {
+    toast('Le navigateur garde ce brouillon en mémoire jusqu’à la fermeture de la page.');
+  }
 }
-function notify(text) {
+function toast(s) {
+  const el = document.querySelector('#toast');
+  el.textContent = s;
+  el.classList.add('show');
   clearTimeout(toastTimer);
-  $('#toast').textContent = text;
-  $('#toast').classList.add('show');
-  toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 4500);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
 }
-function openDialog(title, html) {
-  const opening = !dialog.open;
-  content.innerHTML =
-    '<div class="dialog-top"><h2 id="dialog-title">' +
-    title +
-    '</h2><button class="iconbtn" data-do="close" aria-label="Fermer">' +
-    icon('x') +
-    '</button></div>' +
-    html;
-  dialog.setAttribute('aria-labelledby', 'dialog-title');
-  if (opening) dialog.showModal();
-  else content.querySelector('input,button,select')?.focus();
-  dialog.scrollTop = 0;
-}
-function showError(error) {
-  const msg = error.message || String(error);
-  const box = content.querySelector('[role="alert"]');
-  if (dialog.open && box) {
-    box.textContent = msg;
-    box.hidden = false;
-  } else notify(msg);
-}
-async function commit(next) {
-  if (storeError) throw new Error(storeError);
-  const rev = saved?.revision || 0;
-  await saveMeal(next, rev);
-  saved = next ? { ...next, revision: rev + 1 } : null;
-  meal = saved || demoMeal();
-  reading = null;
-  dialog.close();
-  render();
-}
-const editable = () => structuredClone(meal.demo ? saved || emptyMeal() : meal);
-function avatar(g, cls = '') {
-  const inside = Number.isInteger(g.portrait)
-    ? '<img src="assets/guest-' + g.portrait + '.webp" alt="">'
-    : esc(
-        g.name
-          .split(/\s+/)
-          .map((s) => s[0])
-          .slice(0, 2)
-          .join('')
-          .toUpperCase(),
-      );
-  return '<span class="avatar ' + cls + '">' + inside + '</span>';
-}
-function personTile(g) {
-  return (
-    '<button class="person" data-do="guest" data-id="' +
-    g.id +
-    '">' +
-    avatar(g) +
-    '<strong>' +
-    esc(g.name) +
-    '</strong><small>' +
-    esc(g.role || 'Convive') +
-    '</small></button>'
-  );
-}
-function sourceRow(s) {
-  return (
-    '<button class="source-row" data-do="source" data-id="' +
-    s.id +
-    '"><span class="source-icon ' +
-    s.kind +
-    '">' +
-    icon(s.kind === 'note' ? 'note' : s.kind === 'duo' ? 'chat' : 'users', 19) +
-    '</span><span class="source-copy"><strong>' +
-    esc(s.name) +
-    '</strong><small>' +
-    sourceLabel(s) +
-    ' · ' +
-    (s.kind === 'note' ? '1 témoignage' : plural(s.messages.length, 'message')) +
-    '</small></span>' +
-    icon('chevron', 15) +
-    '</button>'
-  );
-}
-function art(r) {
-  return ['cake', 'cards', 'camera'].includes(r.art)
-    ? '<img class="spot-art" src="assets/' + r.art + '.webp" alt="">'
-    : '<span class="spot-icon">' + icon(r.art, 34) + '</span>';
-}
-function scenarioCard(r) {
-  const tier =
-    r.level === 'Indices croisés' ? 'high' : r.level === 'Sujet récurrent' ? 'mid' : 'low';
-  return (
-    '<button class="forecast" data-do="scenario" data-id="' +
-    r.id +
-    '"><div class="card-top"><span class="eyebrow">' +
-    esc(r.label) +
-    '</span>' +
-    art(r) +
-    '</div><h3>' +
-    esc(r.title) +
-    '</h3><p>' +
-    esc(r.scene) +
-    '</p><div class="card-foot"><span class="signal ' +
-    tier +
-    '"><i></i><i></i><i></i></span>' +
-    r.level +
-    '</div></button>'
-  );
-}
-const blank = (title, desc, action = '', label = '') =>
-  '<div class="blank"><span class="blank-star">' +
-  icon('spark', 26) +
-  '</span><h3>' +
-  title +
-  '</h3><p>' +
-  desc +
-  '</p>' +
-  (action ? btn(action, label) : '') +
-  '</div>';
-function hero() {
-  let title = esc(meal.name);
-  if (meal.name === 'Le réveillon des Martin') title = 'Le réveillon <em>des Martin</em>';
-  return (
-    '<section class="hero"><div class="hero-picture"></div><span class="hstar hs1">✦</span><span class="hstar hs2">✧</span><span class="hstar hs3">✧</span><div class="hero-copy"><div class="hero-label">' +
-    icon('snow', 16) +
-    ' LE CARNET DU RÉVEILLON</div><h1>' +
-    title +
-    '</h1><div class="hero-meta"><span>' +
-    icon('calendar', 16) +
-    dateFormat(meal.date) +
-    '</span><b>·</b><span>' +
-    icon('users', 17) +
-    plural(meal.guests.length, 'convive') +
-    '</span></div></div></section>'
-  );
-}
-function overview() {
-  return (
-    hero() +
-    '<section class="forecast-section"><div class="section-head"><h2>Les prévisions du repas</h2>' +
-    link('report', 'Lire le rapport') +
-    '</div>' +
-    (results.length
-      ? '<div class="forecast-grid">' + results.slice(0, 3).map(scenarioCard).join('') + '</div>'
-      : blank(
-          'Le carnet attend ses premiers indices',
-          messages.length
-            ? 'Aucun thème du carnet ne ressort encore. Ajoutez un souvenir précis.'
-            : 'Une conversation de groupe ou un souvenir suffit pour commencer.',
-          'import',
-          'Ajouter une source',
-        )) +
-    '</section><div class="lower-grid"><section class="panel"><div class="panel-head"><h2>Autour de la table</h2><span class="count">' +
-    meal.guests.length +
-    '</span></div>' +
-    (meal.guests.length
-      ? '<div class="people-strip">' + meal.guests.slice(0, 5).map(personTile).join('') + '</div>'
-      : '<p class="muted">La liste des invités est ouverte.</p>') +
-    '<div class="panel-foot">' +
-    link('guests', 'Voir les convives') +
-    '</div></section><section class="panel"><div class="panel-head"><h2>Les conversations</h2><span class="count">' +
-    meal.sources.length +
-    '</span></div>' +
-    (meal.sources.length
-      ? '<div class="source-list">' + meal.sources.slice(0, 3).map(sourceRow).join('') + '</div>'
-      : '<p class="muted">Ajoutez un échange ou une contribution.</p>') +
-    '<div class="panel-foot">' +
-    link('sources', 'Voir toutes les sources') +
-    '</div></section></div>'
-  );
-}
-const pageHead = (kicker, title, desc, action = '') =>
-  '<div class="page-head"><div><span class="eyebrow">' +
-  kicker +
-  '</span><h1>' +
-  title +
-  '</h1><p>' +
-  desc +
-  '</p></div>' +
-  action +
-  '</div>';
-function guestsPage() {
-  return (
-    pageHead(
-      'LE CARNET DU RÉVEILLON',
-      'Autour de la table',
-      'Les invités du repas et les voix présentes dans vos sources.',
-      btn('addGuest', 'Ajouter un convive', 'soft', 'plus'),
-    ) +
-    (meal.guests.length
-      ? '<div class="guest-grid">' +
-        meal.guests
-          .map((g) => {
-            const n = messages.filter((m) => m.person === g.id).length;
-            return (
-              '<button class="guest-card" data-do="guest" data-id="' +
-              g.id +
-              '">' +
-              avatar(g) +
-              '<h3>' +
-              esc(g.name) +
-              '</h3><p>' +
-              esc(g.role || 'Convive') +
-              '</p><span class="mini">' +
-              (n ? plural(n, 'intervention') : 'Voix à recueillir') +
-              '</span></button>'
-            );
-          })
-          .join('') +
-        '</div>'
-      : blank(
-          'Qui sera à table ?',
-          'Ajoutez les prénoms des personnes présentes.',
-          'addGuest',
-          'Ajouter un convive',
-        ))
-  );
-}
-function sourcesPage() {
-  return (
-    pageHead(
-      'LES INDICES DU REPAS',
-      'Les conversations',
-      'Rassemblez un groupe, des échanges à deux et les souvenirs des invités.',
-      btn('note', 'Ajouter un souvenir', 'soft', 'note'),
-    ) +
-    (meal.sources.length
-      ? '<section class="panel wide-list">' + meal.sources.map(sourceRow).join('') + '</section>'
-      : blank(
-          'Votre première source',
-          'Importez un export WhatsApp ou collez une discussion.',
-          'import',
-          'Importer',
-        )) +
-    '<div class="explain">' +
-    icon('lock') +
-    'Les textes sont conservés dans ce navigateur. Vous pouvez retirer chaque source de votre carnet.</div>'
-  );
-}
-function evidenceHTML(m) {
-  const g = guest(m.person),
-    s = source(m.source);
-  return (
-    '<figure class="evidence"><blockquote>« ' +
-    esc(m.text.slice(0, 550)) +
-    (m.text.length > 550 ? '…' : '') +
-    ' »</blockquote><figcaption>' +
-    esc(g?.name || 'Convive') +
-    ' · ' +
-    esc(s?.name || '') +
-    (m.date ? ' · ' + dateFormat(m.date, true) : '') +
-    '</figcaption></figure>'
-  );
-}
-function coverage() {
-  const active = new Set(messages.map((m) => m.person)),
-    silent = meal.guests.filter((g) => !active.has(g.id));
-  const contributions = new Set(meal.sources.map((s) => s.by).filter(Boolean));
-  const pairs = directPairs(meal),
-    potential = (meal.guests.length * (meal.guests.length - 1)) / 2;
-  const pairNote = potential
-    ? '<details class="pair-detail"><summary>' +
-      (pairs.length + ' ' + (pairs.length > 1 ? 'duos documentés' : 'duo documenté')) +
-      ' sur ' +
-      potential +
-      ' possibles</summary><p>' +
-      (pairs.length
-        ? pairs.map((ids) => esc(ids.map((id) => guest(id)?.name || '').join(' et '))).join(' · ') +
-          '. '
-        : '') +
-      'Un duo est compté quand les deux invités prennent la parole dans une discussion privée identifiée. Vous pouvez approfondir le rapport avec le souvenir d’un autre convive.</p></details>'
-    : '';
-  return (
-    '<section class="panel coverage"><div class="panel-head"><h2>Ce que le carnet couvre</h2></div><div class="metrics"><div><strong>' +
-    active.size +
-    ' / ' +
-    meal.guests.length +
-    '</strong><span>convives entendus</span></div><div><strong>' +
-    meal.sources.length +
-    '</strong><span>sources</span></div><div><strong>' +
-    contributions.size +
-    '</strong><span>contributeurs identifiés</span></div></div><p>' +
-    (silent.length
-      ? 'Voix à recueillir : ' + esc(silent.map((g) => g.name).join(', ')) + '. '
-      : '') +
-    (contributions.size === 1
-      ? 'Les apports proviennent d’une seule personne. Un souvenir raconté par un autre invité élargirait la lecture.'
-      : contributions.size === 0
-        ? 'Le nom de la personne ayant apporté un export est facultatif.'
-        : 'Plusieurs personnes ont apporté du contexte au repas.') +
-    ' Les échanges du groupe documentent la discussion commune. Un lien entre deux invités se vérifie dans leurs échanges directs.</p>' +
-    pairNote +
-    '</section>'
-  );
-}
-function reportPage() {
-  const list = results
-    .map(
-      (r) =>
-        '<details class="report-item"><summary><span class="report-art">' +
-        art(r) +
-        '</span><div><small class="eyebrow">' +
-        r.label +
-        '</small><h3>' +
-        esc(r.title) +
-        '</h3></div><span class="mini">' +
-        r.level +
-        '</span>' +
-        icon('chevron', 16) +
-        '</summary><div class="report-body">' +
-        scenarioDetail(r) +
-        '</div></details>',
-    )
-    .join('');
-  return (
-    pageHead(
-      'LE CARNET DU RÉVEILLON',
-      'Le rapport du repas',
-      'Des scènes possibles, avec les indices qui les ont inspirées.',
-      btn('download', 'Exporter le rapport', 'soft', 'save'),
-    ) +
-    coverage() +
-    '<div class="section-head"><h2>Les scènes possibles</h2></div>' +
-    (list ||
-      blank(
-        'Encore peu d’indices',
-        'Un souvenir d’un précédent Noël peut suffire à lancer une piste.',
-        'note',
-        'Ajouter un souvenir',
-      )) +
-    '<section class="panel ai-panel"><h2>Lecture approfondie</h2><p>Un modèle Ollama installé sur cet ordinateur peut proposer des scènes inédites à partir d’extraits du carnet.</p>' +
-    btn('ai', aiBusy ? 'Lecture en cours…' : 'Lire avec Ollama', 'soft', 'spark') +
-    (reading
-      ? '<div class="ai-result">' +
-        reading
-          .map(
-            (r) =>
-              '<h3>' +
-              esc(r.title) +
-              '</h3><p>' +
-              esc(r.scene) +
-              '</p>' +
-              r.evidence.map(evidenceHTML).join(''),
-          )
-          .join('') +
-        '</div>'
-      : '') +
-    '</section>'
-  );
-}
-function scenarioDetail(r) {
-  return (
-    '<p class="lead">' +
-    esc(r.scene) +
-    '</p><p>' +
-    esc(r.attribution) +
-    ' ' +
-    plural(r.contexts, 'contexte') +
-    ' · ' +
-    plural(r.people.length, 'voix', '') +
-    ' · ' +
-    plural(r.evidence.length, 'indice') +
-    '.</p><div class="question"><strong>À glisser à table</strong><em>' +
-    esc(r.question) +
-    '</em></div><h3>Les indices du carnet</h3>' +
-    r.evidence.slice(0, 6).map(evidenceHTML).join('') +
-    (r.evidence.length > 6
-      ? '<p class="muted">6 extraits affichés sur ' + r.evidence.length + '.</p>'
-      : '')
-  );
-}
-function render() {
-  results = analyze(meal);
-  messages = allMessages(meal);
-  const current = page();
-  $('#shell').innerHTML =
-    '<aside class="side ' +
-    (menu ? 'open' : '') +
-    '"><a class="brand" href="#overview"><img src="assets/ornament.svg" alt=""><span>Noël <em>2026</em></span></a><div class="side-body"><div class="nav-group"><div class="eyebrow">MON CARNET</div>' +
-    nav('overview') +
-    nav('guests') +
-    nav('sources') +
-    '</div><div class="nav-group"><div class="eyebrow">LES PRÉVISIONS</div>' +
-    nav('report') +
-    '</div></div><div class="side-bottom">' +
-    btn('help', 'Guide d’import', 'side-link', 'help') +
-    btn('settings', 'Mon repas', 'side-link', 'gear') +
-    '<div class="private">' +
-    icon('lock', 15) +
-    ' Espace local et privé</div></div></aside>' +
-    (menu ? '<button class="scrim" data-do="menu" aria-label="Fermer le menu"></button>' : '') +
-    '<main id="main" tabindex="-1"><header class="topbar"><button class="mobile-menu iconbtn" data-do="menu" aria-label="Menu">' +
-    icon('menu') +
-    '</button><div class="crumb">Mon carnet ' +
-    icon('chevron', 13) +
-    ' <strong>' +
-    pages[current][0] +
-    '</strong></div><div class="top-actions">' +
-    (meal.demo ? '<button class="demo-badge" data-do="settings"><i></i>Mode démo</button>' : '') +
-    btn(
-      'import',
-      '<span>Importer<span class="import-long"> une conversation</span></span>',
-      'primary',
-      'upload',
-    ) +
-    '</div></header><div class="page-content">' +
-    (current === 'overview'
-      ? overview()
-      : current === 'guests'
-        ? guestsPage()
-        : current === 'sources'
-          ? sourcesPage()
-          : reportPage()) +
-    '</div></main>';
-  document.title = pages[current][0] + ' · Noël 2026';
-}
-function detailGuest(id) {
-  const g = guest(id);
-  if (!g) return;
-  const n = messages.filter((m) => m.person === id).length;
-  openDialog(
-    esc(g.name),
-    '<div class="guest-intro">' +
-      avatar(g) +
-      '<div><strong>' +
-      esc(g.role || 'Convive') +
-      '</strong><p>' +
-      plural(n, 'intervention') +
-      ' dans le carnet</p></div></div><h3>Sources où cette personne s’exprime</h3>' +
-      (meal.sources
-        .filter((s) => s.messages.some((m) => m.person === id))
-        .map(sourceRow)
-        .join('') || '<p class="muted">Aucune intervention pour le moment.</p>') +
-      (!meal.demo
-        ? '<div class="form-actions">' +
-          btn('editGuest', 'Modifier', 'soft', 'pencil', id) +
-          btn('deleteGuest', 'Retirer', 'danger', 'trash', id) +
-          '</div>'
-        : ''),
-  );
-}
-function detailSource(id) {
-  const s = source(id);
-  if (!s) return;
-  openDialog(
-    esc(s.name),
-    '<p class="muted">' +
-      sourceLabel(s) +
-      ' · ' +
-      plural(s.messages.length, 'intervention') +
-      (s.by ? ' · Apport de ' + esc(guest(s.by)?.name || 'ce convive') : '') +
-      '</p>' +
-      s.messages
-        .slice(0, 30)
-        .map((m) => evidenceHTML({ ...m, source: id }))
-        .join('') +
-      (s.messages.length > 30 ? '<p>Les 30 premières interventions sont affichées.</p>' : '') +
-      (!meal.demo ? btn('deleteSource', 'Retirer cette source', 'danger', 'trash', id) : ''),
-  );
-}
-function guestForm(id) {
-  const g = guest(id);
-  openDialog(
-    g ? 'Modifier le convive' : 'Ajouter un convive',
-    '<form id="guest-form"><p class="muted">' +
-      (meal.demo
-        ? 'Ce convive sera ajouté à votre carnet personnel.'
-        : 'Le prénom suffit. Vous pourrez associer ses messages à l’import.') +
-      '</p><label>Prénom<input name="name" required maxlength="60" value="' +
-      esc(g?.name || '') +
-      '"></label><label>Lien familial <small>facultatif</small><input name="role" maxlength="60" value="' +
-      esc(g?.role || '') +
-      '" placeholder="Ex. Ma sœur"></label><p role="alert" hidden></p><div class="form-actions"><button class="primary">Enregistrer</button></div></form>',
-  );
-  $('#guest-form').onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const d = new FormData(e.target),
-        n = editable(),
-        name = d.get('name').trim(),
-        role = d.get('role').trim();
-      if (!name) throw Error('Indiquez un prénom.');
-      if (g) {
-        let dest = n.guests.find((x) => x.id === id);
-        dest.name = name;
-        dest.role = role;
-      } else n.guests.push({ id: uid(), name, role });
-      await commit(n);
-      notify('Convive enregistré.');
-    } catch (err) {
-      showError(err);
-    }
-  };
-}
-function settings() {
-  const next = editable();
-  openDialog(
-    meal.demo ? 'Votre carnet de Noël' : 'Mon repas',
-    '<form id="meal-form"><p class="muted">' +
-      (meal.demo
-        ? 'Vous explorez le repas fictif des Martin. Créez votre carnet pour réunir vos propres invités.'
-        : 'Le titre et la date apparaissent sur la couverture du carnet.') +
-      '</p><label>Nom du repas<input name="name" required maxlength="80" value="' +
-      esc(next.name) +
-      '"></label><label>Date du repas<input type="date" name="date" required value="' +
-      next.date +
-      '"></label><p role="alert" hidden></p><div class="form-actions"><button class="primary">' +
-      (meal.demo ? 'Ouvrir mon carnet' : 'Enregistrer') +
-      '</button></div></form>' +
-      (!meal.demo
-        ? '<div class="settings-extra">' +
-          btn('demo', 'Explorer la démo', 'textlink') +
-          btn('deleteMeal', 'Effacer mon carnet', 'danger') +
-          '</div>'
-        : ''),
-  );
-  $('#meal-form').onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const v = new FormData(e.target);
-      next.name = v.get('name').trim();
-      next.date = v.get('date');
-      if (!next.name) throw Error('Indiquez un titre.');
-      await commit(next);
-      notify('Carnet enregistré.');
-    } catch (err) {
-      showError(err);
-    }
-  };
-}
-function confirmAction(title, desc, action) {
-  openDialog(
-    title,
-    '<p>' +
-      desc +
-      '</p><p role="alert" hidden></p><div class="form-actions">' +
-      btn('close', 'Annuler') +
-      '<button id="confirm-action" class="primary">Confirmer</button></div>',
-  );
-  $('#confirm-action').onclick = async () => {
-    try {
-      await action();
-    } catch (e) {
-      showError(e);
-    }
-  };
-}
-function help() {
-  openDialog(
-    'Importer une conversation',
-    '<p>Votre groupe familial est un bon point de départ. Ajoutez ensuite un échange privé ou le souvenir d’un autre invité si une voix manque.</p><h3>Depuis WhatsApp</h3><ol><li>Ouvrez la conversation à exporter.</li><li>Sur iPhone, touchez le nom du groupe ou du contact puis « Exporter discussion ». Sur Android, ouvrez le menu ⋮, puis « Plus » et « Exporter discussion ».</li><li>Choisissez « Sans médias » et enregistrez le fichier. Déposez le TXT ou le ZIP dans le carnet.</li></ol><h3>Depuis une autre messagerie</h3><p>Collez des lignes au format « Prénom : message ». À l’étape suivante, associez chaque nom à un convive ou écartez-le du repas.</p><p><a href="https://faq.whatsapp.com/1180414079177245/" target="_blank" rel="noreferrer">Consulter l’aide WhatsApp</a></p><div class="form-actions">' +
-      btn('import', 'Importer une conversation', 'primary', 'upload') +
-      '</div>',
-  );
-}
-function downloadReport() {
-  const lines = [
-    meal.name,
-    dateFormat(meal.date),
-    meal.demo ? 'CARNET DE DÉMONSTRATION' : 'CARNET PERSONNEL',
-    '',
-    'Convives : ' + meal.guests.map((g) => g.name).join(', '),
-    'Sources : ' +
-      meal.sources.length +
-      ' ; voix présentes : ' +
-      new Set(messages.map((m) => m.person)).size +
-      '/' +
-      meal.guests.length,
-    '',
-    'Scénarios au conditionnel. La force des indices décrit les échanges disponibles.',
-    '',
-  ];
-  for (const r of results)
-    lines.push(
-      r.title,
-      r.scene,
-      r.level + ' · ' + r.attribution,
-      'À glisser à table : ' + r.question,
-      ...r.evidence
-        .slice(0, 6)
-        .map(
-          (m) =>
-            '  « ' +
-            m.text.slice(0, 550) +
-            ' » — ' +
-            guest(m.person).name +
-            ', ' +
-            source(m.source).name,
-        ),
-      '',
-    );
-  if (!results.length) lines.push('Aucune scène suffisamment documentée pour le moment.');
-  if (reading)
-    for (const r of reading)
-      lines.push(
-        'Lecture approfondie · ' + r.title,
-        r.scene,
-        ...r.evidence.map(
-          (m) =>
-            '  « ' +
-            m.text.slice(0, 550) +
-            ' » — ' +
-            guest(m.person).name +
-            ', ' +
-            source(m.source).name,
-        ),
-        '',
-      );
-  const url = URL.createObjectURL(
-    new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }),
-  );
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'noel-2026-rapport.txt';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-async function readAI() {
-  if (aiBusy) return;
-  if (!messages.length) {
-    notify('Ajoutez d’abord une source au carnet.');
+function error(s) {
+  const el = document.querySelector('#notice');
+  if (!el) {
+    toast(s);
     return;
   }
-  const targetMeal = meal;
-  aiBusy = true;
+  el.textContent = s;
+  el.hidden = false;
+  el.scrollIntoView({ block: 'nearest' });
+}
+function notice() {
+  return '<div id="notice" role="alert" hidden></div>';
+}
+function modal(title, body) {
+  dialog.innerHTML = `<div class="dialog-head"><h2>${title}</h2><button class="round" aria-label="Fermer" data-act="close">${asset('x')}</button></div>${body}`;
+  if (!dialog.open) dialog.showModal();
+}
+function linkTo(n) {
+  const hash = n === 0 ? '' : n === 6 ? '#histoire' : '#etape-' + n;
+  if (location.hash !== hash) {
+    history.pushState({}, '', location.pathname + hash);
+  }
+  step = n;
   render();
-  try {
-    const { model } = await (await fetch('/api/model')).json();
-    if (!model) {
-      openDialog(
-        'Lecture avec Ollama',
-        '<p>Le rapport du carnet est disponible ci-dessous avec ses indices. La lecture libre requiert un modèle de conversation installé dans Ollama sur cet ordinateur.</p><p>Si vous utilisez déjà Ollama, lancez-le avec un modèle local, puis réessayez.</p><div class="form-actions">' +
-          btn('close', 'Revenir au rapport') +
-          '</div>',
-      );
-      return;
-    }
-    // Round-robin across sources prevents a large family group from hiding a short testimony.
-    const buckets = meal.sources
-      .map((s) => messages.filter((m) => m.source === s.id))
-      .filter((x) => x.length);
-    const sample = [];
-    for (let i = 0; sample.length < 60 && buckets.some((b) => i < b.length); i++)
-      for (const b of buckets) if (b[i] && sample.length < 60) sample.push(b[i]);
-    const evidence = sample.map((m, i) => ({
-      id: i + 1,
-      author: guest(m.person).name,
-      context: source(m.source).name,
-      text: m.text.slice(0, 550),
-    }));
-    const response = await fetch('/api/reading', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ evidence }),
-    });
-    const data = await response.json();
-    if (!response.ok) throw Error(data.error);
-    if (meal !== targetMeal) return;
-    reading = data.scenes.map((x) => ({ ...x, evidence: x.refs.map((id) => sample[id - 1]) }));
-    notify(reading.length ? 'Lecture locale prête.' : 'Le modèle estime les indices insuffisants.');
-  } catch (e) {
-    showError(e);
-  } finally {
-    aiBusy = false;
-    render();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  root.querySelector('main h1')?.focus({ preventScroll: true });
+}
+function route() {
+  const path = location.hash;
+  step =
+    path === '#histoire' && result
+      ? 6
+      : /^#etape-[1-5]$/.test(path)
+        ? Math.min(+path.slice(-1), furthest)
+        : 0;
+  render();
+}
+function go(n) {
+  furthest = Math.max(furthest, n);
+  persist();
+  linkTo(n);
+}
+function top() {
+  return `<header class="step-header"><div class="step-track"><button data-act="back" aria-label="Étape précédente" class="back">${asset('chevron', 21)}</button><progress value="${step}" max="5" aria-label="Progression"></progress><span>${step} sur 5</span><button data-act="home" class="exit" aria-label="Revenir à l’accueil">${asset('x', 17)}</button></div></header>`;
+}
+function button(label, action = 'next', style = 'blue next') {
+  return `<button class="${style}" data-act="${action}">${label}</button>`;
+}
+function choice(action, id, visual, title, subtitle, color, selected = false) {
+  return `<button class="choice ${selected ? 'chosen' : ''}" data-act="${action}" data-id="${id}" ${action === 'tone' ? `aria-pressed="${selected}"` : ''}><span class="tile ${color}">${visual}</span><span class="choice-text"><strong>${title}</strong><small>${subtitle}</small></span>${selected ? '<span class="choice-check">✓</span>' : ''}</button>`;
+}
+const field = (label, name, placeholder, limit, multi = false) =>
+  `<label class="field"><span>${label}</span>${multi ? `<textarea data-field="${name}" rows="3" maxlength="${limit}" placeholder="${placeholder}">${h(draft[name])}</textarea>` : `<input data-field="${name}" maxlength="${limit}" value="${h(draft[name])}" placeholder="${placeholder}">`}</label>`;
+function startOptions() {
+  return `<h1 tabindex="-1">Qu’est-ce que tu me confies&nbsp;?</h1><p class="intro">Un groupe de famille, quelques messages ou un bon souvenir. Choisis ton point de départ.</p><div class="choices">${choice('method', 'file', chatLogo, 'Une conversation WhatsApp', 'Importe un export .txt ou .zip, sans médias.', 'green')}${choice('method', 'paste', '💬', 'Des messages copiés', 'Colle un échange de WhatsApp, iMessage ou ailleurs.', 'lilac')}${choice('method', 'memory', '🎄', 'Un souvenir de famille', 'Raconte-moi la tablée avec tes propres mots.', 'peach')}</div>${catalog ? button('Reprendre les invités de mon ancien carnet', 'legacy', 'link') : ''}`;
+}
+function sourceRows() {
+  return draft.sources
+    .map(
+      (s) =>
+        `<div class="source"><div class="source-tick">✓</div><div><strong>${h(s.name)}</strong><small>${s.count} message${s.count > 1 ? 's' : ''} · ${s.authors.length} auteur${s.authors.length > 1 ? 's' : ''}</small></div><button class="round" data-act="remove-source" data-id="${s.id}" aria-label="Retirer ${h(s.name)}">${asset('x', 16)}</button></div>`,
+    )
+    .join('');
+}
+function sourceStep() {
+  const type = draft.method || 'file';
+  const title =
+    type === 'file'
+      ? 'Glisse ta conversation ici.'
+      : type === 'paste'
+        ? 'Colle les messages du groupe.'
+        : 'Raconte-moi le dernier Noël.';
+  let input =
+    type === 'file'
+      ? `<label id="drop" class="drop"><input id="file" type="file" accept=".zip,.txt" multiple><span class="upload-ico">${asset('upload', 28)}</span><strong>Choisir un fichier</strong><small>WhatsApp · TXT ou ZIP · 12 Mo par fichier</small></label><button class="link help" data-act="help">Comment exporter mon chat WhatsApp ?</button>`
+      : type === 'paste'
+        ? `<label class="field"><span>La conversation</span><textarea id="paste" rows="6" maxlength="1200000" placeholder="Léa : Je prends le fromage.&#10;Papa : J’ai déjà sorti les deux appareils.">${h(scratch)}</textarea></label><button class="outline" data-act="add-paste">Ajouter cet échange</button>`
+        : field(
+            'Un moment que tout le monde se rappelle',
+            'memory',
+            'Le jour où Fred a apporté deux appareils à raclette pour sept personnes…',
+            1100,
+            true,
+          );
+  return `<h1 tabindex="-1">${title}</h1><p class="intro">${type === 'memory' ? 'Une scène précise suffit. Tu présenteras les invités juste après.' : 'Tu choisiras ensuite les personnes qui seront vraiment à table.'}</p>${type !== 'memory' ? `<div class="switcher"><button data-act="switch" data-id="file" aria-pressed="${type === 'file'}">Fichier</button><button data-act="switch" data-id="paste" aria-pressed="${type === 'paste'}">Texte copié</button></div>` : ''}${input}${type !== 'memory' ? '<details class="date-format"><summary>Format des dates du chat</summary><select id="order" aria-label="Format des dates"><option value="dmy">Jour / mois / année</option><option value="mdy">Mois / jour / année</option></select></details>' : ''}<div class="source-list">${sourceRows()}</div>${notice()}<div class="step-foot">${button('Continuer')}</div>`;
+}
+function guestRow(g, i) {
+  return `<div class="guest-row ${g.included ? '' : 'off'}"><div class="guest-top"><label class="include"><input type="checkbox" data-guest="included" data-id="${g.id}" ${g.included ? 'checked' : ''}><span class="checkmark">${asset('check', 14)}</span><span>${g.included ? 'À table' : 'Absent du repas'}</span></label>${g.manual ? `<button data-act="remove-guest" data-id="${g.id}" class="round" aria-label="Retirer cet invité">${asset('x', 15)}</button>` : ''}</div><label class="field compact"><span>Prénom ou surnom</span><input aria-label="Prénom du convive ${i + 1}" data-guest="name" data-id="${g.id}" maxlength="60" value="${h(g.name)}" placeholder="Ex. Mamie Jo" ${g.included ? '' : 'disabled'}></label><label class="field compact"><span>Son caractère ou sa petite manie <i>Facultatif</i></span><input data-guest="trait" data-id="${g.id}" maxlength="200" value="${h(g.trait)}" placeholder="Ex. Arrive toujours avec son propre couteau à fromage" ${g.included ? '' : 'disabled'}></label></div>`;
+}
+function mapping() {
+  if (!draft.sources.length) return '';
+  return `<details class="mappings"><summary>Associer les noms du chat aux invités</summary><p>« Maman » et « Sylvie » peuvent être la même personne. Associe leurs messages à une seule fiche et décoche la fiche en double.</p>${draft.sources.map((s) => `<h3>${h(s.name)}</h3>${s.authors.map((a, i) => `<label class="mapline"><span>${h(a.raw)}</span><select data-map="${s.id}" data-index="${i}"><option value="">Écarter les messages</option>${draft.guests.map((g) => `<option value="${g.id}" ${s.mapping[i] === g.id ? 'selected' : ''}>${h(g.name || 'Invité sans prénom')}</option>`).join('')}</select></label>`).join('')}`).join('')}</details>`;
+}
+function guestStep() {
+  return `<h1 tabindex="-1">Qui passe à table&nbsp;?</h1><p class="intro">Garde les invités du réveillon. Pour un portrait qui tombe juste, donne-moi le petit détail qui trahit chacun.</p><div class="guest-list">${draft.guests.map(guestRow).join('')}</div>${button('Ajouter un invité', 'add-guest', 'outline')}${mapping()}${notice()}<div class="step-foot">${button('Continuer')}</div>`;
+}
+function mealStep() {
+  return `<h1 tabindex="-1">Qu’est-ce qu’on mange&nbsp;?</h1><p class="intro">Le menu et le décor me donnent de quoi planter la scène. Tu peux laisser une réponse ouverte.</p>${field('Au menu', 'menu', 'Ex. Huîtres, raclette et la fameuse bûche glacée', 350)}${field('Ça se passe où ?', 'place', 'Ex. Chez Papi, dans la véranda trop chauffée', 350)}${field('Le rituel qui revient chaque année', 'ritual', 'Ex. On ouvre les cadeaux par ordre d’âge. Tout le monde triche.', 350, true)}${notice()}<div class="step-foot">${button('Continuer')}</div>`;
+}
+function toneStep() {
+  const count = draft.guests.filter((g) => g.included).length;
+  return `<h1 tabindex="-1">Je le raconte comment&nbsp;?</h1><p class="intro">Choisis la voix de Claus pour ton réveillon.</p><div class="choices">${tones.map(([id, emoji, title, subtitle, color]) => choice('tone', id, emoji, title, subtitle, color, draft.tone === id)).join('')}</div><div class="recap">${santa()}<div><strong>${count} invité${count > 1 ? 's' : ''} à table</strong><small>Quatre actes, les portraits et la chute du soir.</small></div></div><p class="privacy-small">En lançant l’écriture, tu envoies les réponses et une sélection d’extraits au ${h(processor)}. Choisis des échanges que ta famille accepte de partager.</p>${notice()}<div class="step-foot">${button('Écrire mon réveillon', 'generate')}</div>`;
+}
+function writing() {
+  return `<header class="nav">${brand()}</header><main class="writing" id="content"><div class="writing-avatar">${santa()}</div><h1 tabindex="-1">Claus écrit ton réveillon<span class="dots">…</span></h1><p>Ton histoire prend forme à partir des invités, du menu et des indices que tu as choisis.</p><div class="activity" aria-hidden="true"><i></i></div><small>La rédaction peut prendre quelques minutes.</small>${button('Revenir à mes réponses', 'cancel', 'link')}</main>`;
+}
+function storyText() {
+  const { story } = result;
+  return [
+    story.title,
+    'Une fiction personnalisée de Noël 2026',
+    story.opening,
+    'À table',
+    ...story.cast.map((p) => result.names[p.person] + ' — ' + p.line),
+    ...story.acts.flatMap((a, i) => [acts[i] + ' · ' + a.title, a.body]),
+    story.lastLine,
+  ].join('\n\n');
+}
+function storyPage() {
+  const { story, refs, names } = result;
+  return `<header class="nav">${brand()}${button('Partager le récit', 'share-story', 'blue small')}</header><main class="story-page" id="content"><div class="byline">${santa()}<span>Une fiction de Claus · Noël 2026</span></div><h1 tabindex="-1">${h(story.title)}</h1><p class="lede">${h(story.opening)}</p><details class="cast" open><summary>Les invités à table</summary><div>${story.cast.map((p) => `<p><b>${h(names[p.person])}</b> ${h(p.line)}</p>`).join('')}</div></details>${story.acts
+    .map(
+      (a, i) =>
+        `<article><span class="stage">${acts[i]}</span><h2>${h(a.title)}</h2><p>${h(a.body)}</p><details class="clues"><summary>Ce qui a inspiré la scène</summary>${Array.from(
+          new Set(a.refs),
+        )
+          .map((id) => `<blockquote><b>${h(refs[id].label)}</b>${h(refs[id].text)}</blockquote>`)
+          .join('')}</details></article>`,
+    )
+    .join(
+      '',
+    )}<div class="punch">${santa()}<p>${h(story.lastLine)}</p></div><div class="story-actions">${button('Télécharger le récit', 'download', 'blue')}${button('Modifier mes réponses', 'revise', 'outline')}${button('Nouveau réveillon', 'reset', 'link')}</div></main>`;
+}
+function render() {
+  seq++;
+  if (!step) {
+    root.innerHTML = landing(furthest > 1 || draft.method || result);
+    document.title = 'Noël 2026 · Ton réveillon raconté par Claus';
+    return;
+  }
+  if (task) {
+    root.innerHTML = writing();
+    return;
+  }
+  if (step === 6 && result) {
+    root.innerHTML = storyPage();
+    document.title = result.story.title + ' · Noël 2026';
+    return;
+  }
+  document.title = stages[step - 1] + ' · Noël 2026';
+  root.innerHTML =
+    top() +
+    `<main class="step enter" id="content"><div class="step-by">${santa()}<span>Claus</span></div>${[startOptions, sourceStep, guestStep, mealStep, toneStep][step - 1]()}</main>`;
+  if (step === 2) {
+    const select = document.querySelector('#order');
+    if (select) select.value = draft.order || 'dmy';
+    wireDrop();
   }
 }
-document.addEventListener('click', async (event) => {
-  if (menu && event.target.closest('.side a')) {
-    menu = false;
-    document.querySelector('.side')?.classList.remove('open');
-    document.querySelector('.scrim')?.remove();
+function wireDrop() {
+  const drop = document.querySelector('#drop');
+  if (!drop) return;
+  drop.ondragover = (e) => {
+    e.preventDefault();
+    drop.classList.add('drag');
+  };
+  drop.ondragleave = () => drop.classList.remove('drag');
+  drop.ondrop = (e) => {
+    e.preventDefault();
+    drop.classList.remove('drag');
+    ingestFiles(e.dataTransfer.files);
+  };
+  drop.querySelector('input').onchange = (e) => ingestFiles(e.target.files);
+}
+async function ingestFiles(files) {
+  if (busy) return;
+  busy = true;
+  const mark = seq,
+    copy = structuredClone(draft),
+    list = [...files];
+  const status = document.querySelector('#drop strong');
+  if (status) status.textContent = 'Lecture du fichier…';
+  try {
+    for (const f of list)
+      await addChat(
+        copy,
+        await readExport(f),
+        f.name.replace(/\.(txt|zip)$/i, '').replace(/^_chat$/i, 'Groupe de famille'),
+        copy.order || 'dmy',
+      );
+    if (seq !== mark) return;
+    draft = copy;
+    persist();
+    render();
+    toast('Conversation ajoutée.');
+  } catch (e) {
+    if (seq === mark) {
+      if (status) status.textContent = 'Choisir un fichier';
+      error(e.message);
+    }
+  } finally {
+    busy = false;
   }
-  const el = event.target.closest('[data-do]');
+}
+async function pasteChat() {
+  if (!scratch.trim()) throw Error('Colle quelques messages avec le prénom de chaque auteur.');
+  await addChat(
+    draft,
+    scratch,
+    'Messages copiés ' + (draft.sources.length + 1),
+    draft.order || 'dmy',
+  );
+  scratch = '';
+  persist();
+}
+async function next() {
+  if (step === 2) {
+    if (busy) throw Error('Le fichier est en cours de lecture.');
+    if (draft.method === 'paste' && scratch.trim()) await pasteChat();
+    if (draft.method === 'memory' && !draft.memory.trim())
+      throw Error('Écris au moins un détail du repas ou du dernier Noël.');
+    if (draft.method !== 'memory' && !draft.sources.length)
+      throw Error(
+        'Ajoute une discussion pour continuer, ou choisis un souvenir à la première étape.',
+      );
+    if (!draft.guests.length)
+      draft.guests.push({ id: uid(), name: '', trait: '', manual: true, included: true });
+  }
+  if (step === 3) payload(draft);
+  if (step === 4) {
+    const p = payload(draft);
+    if (
+      !p.messages.length &&
+      !p.memory &&
+      !p.menu &&
+      !p.place &&
+      !p.ritual &&
+      !p.people.some((g) => g.trait)
+    )
+      throw Error(
+        'Il me manque un détail pour écrire sur votre famille. Donne-moi un plat, un lieu ou un rituel.',
+      );
+  }
+  go(step + 1);
+}
+async function generate() {
+  if (task) return;
+  let input = payload(draft);
+  const controller = new AbortController();
+  task = controller;
+  render();
+  window.scrollTo(0, 0);
+  try {
+    const r = await fetch('/api/story', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+      signal: controller.signal,
+    });
+    const data = await r.json();
+    if (!r.ok) throw Error(data.error || 'Claus n’a pas terminé le récit. Réessaie.');
+    if (task !== controller) return;
+    result = {
+      ...data,
+      names: Object.fromEntries(input.people.map((g, i) => ['P' + (i + 1), g.name])),
+    };
+    task = null;
+    persist();
+    linkTo(6);
+  } catch (e) {
+    if (task !== controller) return;
+    task = null;
+    render();
+    error(e.name === 'AbortError' ? 'La rédaction a été interrompue.' : e.message);
+  }
+}
+function cancel() {
+  task?.abort();
+  task = null;
+}
+async function share(story) {
+  const text = story ? storyText() : location.origin + '/';
+  if (navigator.share) {
+    try {
+      await navigator.share(
+        story ? { title: result.story.title, text } : { title: 'Noël 2026', url: text },
+      );
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(story ? 'Récit copié.' : 'Lien de l’application copié.');
+  } catch {
+    modal(
+      story ? 'Partager le récit' : 'Partager l’application',
+      `<p>Copie le texte ci-dessous.</p><textarea readonly>${h(text)}</textarea>`,
+    );
+    dialog.querySelector('textarea').select();
+  }
+}
+function download() {
+  const u = URL.createObjectURL(new Blob([storyText()], { type: 'text/plain;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = u;
+  a.download = 'Mon-reveillon-Noel-2026.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(u), 1500);
+}
+root.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.id === 'paste') {
+    scratch = el.value;
+    return;
+  }
+  if (el.dataset.field) {
+    draft[el.dataset.field] = el.value;
+    persist();
+    return;
+  }
+  if (el.dataset.guest) {
+    const g = draft.guests.find((x) => x.id === el.dataset.id);
+    if (!g) return;
+    if (el.dataset.guest === 'included') {
+      g.included = el.checked;
+      persist();
+      render();
+    } else {
+      g[el.dataset.guest] = el.value;
+      persist();
+    }
+  }
+});
+root.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.id === 'order') {
+    draft.order = el.value;
+    persist();
+  }
+  if (el.dataset.map) {
+    const s = draft.sources.find((s) => s.id === el.dataset.map);
+    s.mapping[el.dataset.index] = el.value;
+    persist();
+  }
+});
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-act]');
   if (!el) return;
-  const act = el.dataset.do,
+  const a = el.dataset.act,
     id = el.dataset.id;
   try {
-    if (act === 'menu') {
-      menu = !menu;
-      render();
-    }
-    if (act === 'close') dialog.close();
-    if (act === 'import' || act === 'note')
-      startImport(
-        { openDialog, commit, editable, esc, notify, showError, btn, icon, fromDemo: meal.demo },
-        act === 'note' ? 'note' : 'file',
-      );
-    if (act === 'settings') settings();
-    if (act === 'help') help();
-    if (act === 'guest') detailGuest(id);
-    if (act === 'source') detailSource(id);
-    if (act === 'scenario') {
-      const r = results.find((x) => x.id === id);
-      if (r) openDialog(esc(r.title), scenarioDetail(r));
-    }
-    if (act === 'addGuest') guestForm();
-    if (act === 'editGuest') guestForm(id);
-    if (act === 'deleteSource')
-      confirmAction(
-        'Retirer cette source ?',
-        'Ses indices seront retirés du rapport.',
-        async () => {
-          const n = editable();
-          n.sources = n.sources.filter((s) => s.id !== id);
-          await commit(n);
-          notify('Source retirée.');
-        },
-      );
-    if (act === 'deleteGuest')
-      confirmAction(
-        'Retirer ce convive ?',
-        'Ses interventions seront effacées des sources de ce carnet. Les sources devenues vides seront retirées.',
-        async () => {
-          const n = editable();
-          n.guests = n.guests.filter((g) => g.id !== id);
-          n.sources = n.sources
-            .map((s) => ({
-              ...s,
-              by: s.by === id ? '' : s.by,
-              messages: s.messages.filter((m) => m.person !== id),
-            }))
-            .filter((s) => s.messages.length);
-          await commit(n);
-        },
-      );
-    if (act === 'deleteMeal')
-      confirmAction(
-        'Effacer mon carnet ?',
-        'Les conversations, les souvenirs et les invités enregistrés dans ce navigateur seront effacés.',
-        async () => {
-          await commit(null);
-          location.hash = 'overview';
-          notify('Carnet personnel effacé.');
-        },
-      );
-    if (act === 'demo') {
-      meal = demoMeal();
-      reading = null;
+    if (a === 'close') {
       dialog.close();
-      location.hash = 'overview';
+      return;
+    }
+    if (a === 'home') {
+      cancel();
+      linkTo(0);
+    }
+    if (a === 'start') {
+      linkTo(result ? 6 : Math.min(furthest, 5));
+    }
+    if (a === 'back') {
+      linkTo(Math.max(0, step - 1));
+    }
+    if (a === 'method') {
+      draft.method = id;
+      go(2);
+    }
+    if (a === 'switch') {
+      draft.method = id;
+      persist();
       render();
     }
-    if (act === 'download') downloadReport();
-    if (act === 'ai') await readAI();
-  } catch (e) {
-    showError(e);
+    if (a === 'help') {
+      modal(
+        'Exporter ton chat WhatsApp',
+        '<ol><li>Ouvre la discussion à importer dans WhatsApp.</li><li>Sur iPhone, touche le nom du groupe ou du contact, puis « Exporter discussion ». Sur Android, ouvre ⋮ puis « Plus » et « Exporter discussion ».</li><li>Choisis « Sans médias » et enregistre le fichier. Ici, sélectionne le TXT ou le ZIP obtenu.</li></ol><a href="https://faq.whatsapp.com/1180414079177245/" rel="noreferrer" target="_blank">Aide officielle WhatsApp</a>',
+      );
+    }
+    if (a === 'privacy') {
+      modal(
+        'Tes données',
+        `<p>Les exports sont lus dans ton navigateur. Quand tu demandes ton récit, les noms, les réponses et jusqu’à 56 extraits choisis dans les conversations sont envoyés au ${h(processor)}. Cette application ne conserve aucun historique de récits sur son serveur.</p><p>Le brouillon et le résultat sont gardés dans cet onglet. « Nouveau réveillon » efface cette session. Le partage et le téléchargement incluent le récit et les portraits, sans la rubrique des extraits sources.</p>${draft.method || result ? button('Effacer cette session', 'reset', 'outline') : ''}`,
+      );
+    }
+    if (a === 'add-paste') {
+      if (busy) return;
+      busy = true;
+      try {
+        await pasteChat();
+        render();
+        toast('Messages ajoutés.');
+      } finally {
+        busy = false;
+      }
+    }
+    if (a === 'remove-source') {
+      removeSource(draft, id);
+      persist();
+      render();
+    }
+    if (a === 'add-guest') {
+      if (draft.guests.filter((g) => g.included).length >= 16)
+        throw Error('Tu peux inclure jusqu’à seize invités dans un récit.');
+      const g = { id: uid(), name: '', trait: '', manual: true, included: true };
+      draft.guests.push(g);
+      persist();
+      render();
+      root.querySelector('[data-guest="name"][data-id="' + g.id + '"]').focus();
+    }
+    if (a === 'remove-guest') {
+      draft.guests = draft.guests.filter((g) => g.id !== id);
+      for (const s of draft.sources)
+        for (const k of Object.keys(s.mapping)) if (s.mapping[k] === id) s.mapping[k] = '';
+      persist();
+      render();
+    }
+    if (a === 'next') {
+      el.disabled = true;
+      try {
+        await next();
+      } finally {
+        el.disabled = false;
+      }
+    }
+    if (a === 'tone') {
+      draft.tone = id;
+      persist();
+      render();
+      root.querySelector('[data-act="tone"][data-id="' + id + '"]')?.focus();
+    }
+    if (a === 'generate') await generate();
+    if (a === 'cancel') {
+      cancel();
+      render();
+    }
+    if (a === 'revise') {
+      result = null;
+      furthest = 3;
+      go(3);
+    }
+    if (a === 'share-app') {
+      if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+        modal(
+          'Partager l’application',
+          '<p>Cette preview fonctionne sur cet ordinateur. Une fois l’application hébergée, ce bouton partagera son adresse publique. Tu peux déjà partager le texte de ton récit depuis sa dernière page.</p>',
+        );
+      } else await share(false);
+    }
+    if (a === 'share-story') await share(true);
+    if (a === 'download') download();
+    if (a === 'reset')
+      modal(
+        'Commencer un nouveau réveillon ?',
+        `<p>L’histoire et les réponses de cet onglet seront effacées. Tu peux télécharger ton récit avant de recommencer.</p><div class="modal-actions">${button('Garder mon récit', 'close', 'outline')}${button('Recommencer', 'confirm-reset', 'blue')}</div>`,
+      );
+    if (a === 'confirm-reset') {
+      dialog.close();
+      draft = blank();
+      scratch = '';
+      result = null;
+      furthest = 1;
+      sessionStorage.removeItem(key);
+      linkTo(1);
+    }
+    if (a === 'legacy' && catalog) {
+      draft = blank();
+      draft.method = 'memory';
+      draft.guests = catalog.guests.map((g) => ({
+        id: uid(),
+        name: g.name,
+        trait: g.role || '',
+        included: true,
+        manual: true,
+      }));
+      go(3);
+    }
+  } catch (err) {
+    error(err.message);
   }
+});
+window.addEventListener('popstate', () => {
+  cancel();
+  if (dialog.open) dialog.close();
+  route();
 });
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog) {
@@ -830,11 +554,13 @@ dialog.addEventListener('click', (e) => {
       dialog.close();
   }
 });
-window.addEventListener('hashchange', () => {
-  menu = false;
-  dialog.close();
-  render();
-  window.scrollTo(0, 0);
-});
-render();
-if (storeError) notify(storeError);
+route();
+import('./store.js')
+  .then((m) => m.readMeal())
+  .then((data) => {
+    if (data && !data.demo && data.guests?.length) {
+      catalog = data;
+      if (step === 1) render();
+    }
+  })
+  .catch(() => {});

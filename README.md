@@ -1,71 +1,64 @@
 # Noël 2026
 
-Un carnet pour imaginer les scènes du prochain repas de famille à partir de conversations choisies et de souvenirs racontés par les convives. L’accueil présente le réveillon fictif des Martin. Le premier import ouvre un carnet personnel indépendant.
+Une web app en français pour transformer une conversation de famille en histoire du prochain réveillon. Chaque visiteur arrive sur une page d’accueil, lance son propre questionnaire et reçoit une fiction en quatre actes, les portraits des invités et une chute à partager.
 
-## Ouvrir la preview
+## Preview
 
-Depuis ce dépôt, avec Node.js 22 ou ultérieur, lancez la commande suivante.
+Ouvrir [Noël 2026 sur localhost](http://localhost:2026/). Sur cette machine, le modèle et son moteur sont déjà installés dans le dossier ignoré `.runtime/`. Pour relancer le site depuis le dépôt, utiliser Node.js 22 ou ultérieur.
 
 ```sh
 npm start
 ```
 
-Ouvrez [le carnet local](http://localhost:2026/). Le serveur écoute sur la boucle locale, au port 2026. Pour choisir un autre port, utilisez `PORT=3026 npm start`. Les polices, illustrations et outils d’import sont inclus dans le dépôt. Le parcours standard fonctionne hors ligne et sans clé API. Les tests se lancent avec `npm test`.
+Sur un nouveau Mac Apple Silicon avec suffisamment de mémoire pour le modèle, préparer une fois le moteur de génération. L’installation télécharge environ 5,2 Go et vérifie les empreintes SHA-256. Le dépôt Git contient l’application et le prompt. Le poids du modèle reste sur la machine de service.
 
-## Le parcours à cinq
-
-1. Donnez un nom au repas et indiquez les invités dans **Mon repas** et **Convives**. Un invité peut figurer à table même s’il n’écrit jamais dans le groupe.
-2. Importez le groupe familial. WhatsApp propose d’exporter une discussion depuis sa fiche ou son menu. Choisissez « Sans médias » et déposez le TXT ou le ZIP. Depuis une autre messagerie, collez un extrait avec un auteur en début de ligne, par exemple `Camille : Je prends le trépied.`
-3. Rattachez les noms aux invités. « Mamie » sur un téléphone et « Madeleine » sur un autre peuvent rejoindre la même fiche. Écartez les personnes absentes. Indiquez qui apporte la source si vous le savez.
-4. Lisez **Ce que le carnet couvre**. Avec cinq convives, il existe dix duos possibles. Un groupe où cinq personnes parlent renseigne la discussion collective. Quatre conversations privées apportées par la même personne peuvent documenter quatre duos tout en laissant six duos inobservés.
-5. Enrichissez un angle précis. Si Camille et Madeleine parlent toutes deux du dessert dans le groupe, leur duo peut préciser leurs propositions. Si Paul écrit peu, son récit du dernier Noël peut être plus informatif qu’un deuxième export du groupe. Un proche peut transmettre un court extrait choisi à l’organisateur ou lui dicter un souvenir.
-6. Ouvrez une scène pour lire les extraits et leur provenance. Le rapport texte s’exporte depuis **Rapport du repas**. Retirer une source ou un convive recalcule la lecture.
-
-Pour essayer le moteur avec ses propres données, voici un petit échange fictif à coller.
-
-```text
-Élodie : J’apporte le puzzle commencé au dernier Noël.
-Hugo : Le puzzle a encore deux cents pièces à placer !
+```sh
+npm run model:setup
+npm start
 ```
 
-## Architecture implémentée
+Le premier appel de génération lance llama.cpp sur une interface privée. Le modèle se met en veille après trois minutes d’inactivité. Le visiteur utilise uniquement son navigateur. [Ministral 3 8B Instruct](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512) · [Poids GGUF officiels](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF) · [llama.cpp](https://github.com/ggml-org/llama.cpp)
 
-| Élément | Rôle |
+## Le parcours
+
+1. **Point de départ.** Choisir WhatsApp, du texte copié ou un souvenir. L’exemple fictif de l’accueil illustre le résultat et reste indépendant des données de l’utilisateur.
+2. **Conversation.** Charger jusqu’à six discussions en TXT ou ZIP, ou coller des lignes au format `Léa : Je prends l’appareil à raclette.` Le mode souvenir permet de commencer avec une anecdote. Le guide d’import est accessible sur l’écran du fichier. [Aide WhatsApp](https://faq.whatsapp.com/1180414079177245/)
+3. **Invités.** Choisir les personnes présentes, associer les alias et compléter les profils par un trait ou un détail. Un invité peut être ajouté même s’il n’a jamais écrit dans le groupe.
+4. **Repas.** Indiquer le menu, le lieu et un rituel familial.
+5. **Ton.** Choisir complice, piquant ou tendre. « Écrire mon réveillon » déclenche la génération. Chaque scène du résultat permet de retrouver les éléments qui l’ont inspirée. Le partage et le téléchargement exportent une version lisible sans la rubrique des sources.
+
+## Comment Claus écrit
+
+Les fondateurs de What Brandon Thinks expliquent avoir donné une voix identifiable à leur personnage. Leur point de départ était de révéler les comportements familiers dans un groupe d’amis. La FAQ documente un parcours court, le choix de la messagerie et la vérification des noms avant le rapport. L’accueil et le questionnaire publics ont été consultés pour observer les pastilles animées, le défilement des messages, les boutons en relief et la progression question par question. Les sources consultées ne révèlent pas leur prompt interne. [Récit du fondateur sur Reddit](https://www.reddit.com/r/WhatBrandonThinks/comments/1xj9hq5/how_it_started_vs_how_its_going_i_built_brandon/) · [Histoire du produit](https://www.whatbrandonthinks.com/about) · [FAQ](https://www.whatbrandonthinks.com/faq) · [Questionnaire public](https://www.whatbrandonthinks.com/fr/setup)
+
+Le [prompt de Claus](./prompts/claus.md) donne au narrateur une place à table et une situation d’écriture précise. Il ouvre sur un geste, fait revenir un détail de l’apéro au dessert et ajuste la force des piques au ton choisi. Le titre, le chapeau, les portraits, les quatre actes et la chute sont écrits par le modèle à chaque génération. Les scènes sont présentées comme une fiction. La présence d’un extrait établit la provenance du détail, sans valider l’événement imaginé.
+
+## Données et architecture
+
+- `dist/engine.js` et `dist/import.js` lisent les exports dans le navigateur. Le ZIP et le TXT d’origine restent sur l’appareil du visiteur.
+- `dist/session.js` détecte les copies d’un export, prépare les auteurs et retient des extraits répartis dans le fil. Le dossier envoyé à la génération contient au plus 56 extraits de 300 caractères, avec leur provenance. Les alias et les exclusions sont appliqués avant cette transmission. Des périodes agrégées ou des surnoms différents peuvent empêcher de reconnaître un doublon.
+- La liste d’invités, les extraits présélectionnés, le brouillon et le résultat sont conservés dans le `sessionStorage` de l’onglet. L’application propose un effacement explicite. Une ancienne liste locale d’invités peut être reprise au premier écran sur le même navigateur.
+- `POST /api/story` traite chaque requête indépendamment. Le serveur Node valide le dossier, prépare les références et appelle le modèle. Les expressions présentes dans les messages sont des données pour le prompt. Le serveur de l’application n’écrit ni conversations ni récits en base ou dans des fichiers.
+- `lib/story.mjs` contrôle les identifiants des convives et des sources, les quatre actes et la complétude des champs. Le serveur peut demander une seconde rédaction en cas de sortie structurée invalide. En cas d’indisponibilité, le visiteur conserve ses réponses et peut réessayer.
+- `lib/model.mjs` gère llama.cpp ou une API de génération compatible. Une clé éphémère protège le moteur local. Les grands groupes et les longs exports sont résumés par sélection d’extraits avant l’écriture.
+
+## Hébergement pour plusieurs visiteurs
+
+Le serveur Node sert les fichiers publics et la route de génération. Pour une instance accessible depuis Internet, configurer son adresse publique, un domaine avec HTTPS et un processus Node durable derrière un reverse proxy. Si la machine d’hébergement ne dispose pas du moteur local, fournir une API de modèle capable de traiter `POST /chat/completions` avec `response_format.type = json_schema`. Le modèle et les éventuelles clés se configurent une seule fois côté hébergeur.
+
+| Variable | Usage |
 | --- | --- |
-| Repas | Titre, date et liste explicite de convives. Le carnet personnel est conservé dans IndexedDB pour cette origine et ce profil de navigateur. |
-| Source | Groupe, discussion privée ou souvenir. Identité facultative du contributeur. Plusieurs exports peuvent documenter une seule conversation. |
-| Intervention | Auteur rattaché à un convive, horodatage si disponible, texte et provenance. Les lignes système simples et les médias usuels sont écartés lors de la lecture. |
-| Contexte | Groupe, duo ou témoignage d’un convive. Les deux interlocuteurs doivent avoir écrit dans un échange privé pour qu’un duo apparaisse dans la couverture. |
-| Scénario | Sujet, hypothèse au conditionnel, voix concernées, extraits d’origine et question à glisser à table. |
+| `HOST` | Interface réseau de Node, par défaut `127.0.0.1`. Utiliser `0.0.0.0` derrière le proxy. |
+| `PORT` | Port de l’application, par défaut `2026`. |
+| `PUBLIC_ORIGIN` | Origine HTTPS canonique telle que `https://noel.exemple.fr`. Elle sert à vérifier l’origine des requêtes. |
+| `MODEL_BASE_URL` | Adresse de l’API de génération, comprenant son préfixe éventuel `/v1`. Sans cette variable, le serveur utilise le modèle local. |
+| `MODEL_NAME` | Nom attendu par l’API distante. |
+| `MODEL_API_KEY` | Secret serveur si le fournisseur en a besoin. Le navigateur ne reçoit pas cette clé. |
+| `MAX_STORIES` | Nombre de rédactions simultanées acceptées par processus. Valeur par défaut de trois. |
+| `LLAMA_PORT` | Port privé de llama.cpp, par défaut `19266`. |
 
-L’import se fait dans le navigateur. Le rapprochement des identités précède le dédoublonnage pour reconnaître aussi un export dans lequel un contact porte un autre nom. Les empreintes utilisent l’auteur, la date à la minute et le texte normalisé. Une copie complète est signalée. En cas de chevauchement partiel, les deux sources conservent leur provenance et chaque intervention compte une fois dans le calcul. Deux exports d’un duo ayant les mêmes interlocuteurs partagent un contexte. Pour un groupe, le chevauchement d’interventions datées ou le choix explicite de la discussion à l’import permet de réunir les exports. Deux groupes distincts contenant les mêmes personnes peuvent rester séparés.
+La configuration effectivement testée utilise le moteur local sur Mac et la preview sur le port 2026. Une configuration distante confie les extraits et le questionnaire à son fournisseur. Aucun service public n’a été déployé.
 
-Le moteur local recherche des sujets du repas et des mots repris par plusieurs invités ou à plusieurs dates. Il présente les données disponibles, les réserves qu’il reconnaît et les voix manquantes. La mention « Indices croisés » décrit une convergence entre plusieurs voix et plusieurs contextes. Le nombre d’apporteurs apparaît séparément. Le classement n’a pas été calibré sur des repas réellement observés. Ironie, homonymes, textes reformulés et horodatages issus de fuseaux différents demandent une relecture.
+## Vérification
 
-Les fichiers d’origine sont lus en mémoire. IndexedDB conserve le texte des interventions retenues, y compris leurs extraits privés. **Conversations** permet de retirer une source. **Mon repas → Effacer mon carnet** efface le carnet personnel de cette origine. Un rapport déjà téléchargé reste un fichier indépendant. Les données de démonstration sont fictives.
-
-### Lecture libre avec un modèle local
-
-Le rapport standard est disponible dès l’import. Le bouton **Lire avec Ollama** propose en complément une génération libre si un modèle de conversation local est installé et lancé sur la machine. Le serveur interroge Ollama sur la boucle locale, écarte les modèles distants déclarés et envoie jusqu’à soixante extraits, répartis entre les sources. Les identifiants de citation renvoyés par le modèle sont vérifiés avant affichage. Cette vérification garantit que les références existent. Le lecteur peut vérifier l’interprétation en ouvrant les extraits concernés. Le résultat génératif reste dans la mémoire de la page et peut être inclus dans l’export du rapport. [API de conversation Ollama](https://docs.ollama.com/api/chat)
-
-### Évolution vers des contributions depuis plusieurs téléphones
-
-La version locale réunit les apports sur l’ordinateur de l’organisateur. Pour une version collaborative, conserver le même modèle de données et ajouter un espace de repas avec un lien individuel par convive. Chaque invité préparerait son extrait dans son navigateur, vérifierait les noms et choisirait les éléments à transmettre. Un identifiant de contribution permettrait son retrait et le recalcul des scènes concernées. La vue partagée publierait les scènes approuvées, avec un choix distinct pour rendre une citation visible aux autres invités. La qualité peut ensuite se mesurer après le repas en demandant pour chaque scène « arrivée », « en partie » ou « absente », avec une comparaison selon le nombre de points de vue disponibles.
-
-## Pourquoi des exports WhatsApp
-
-What Brandon Thinks décrit un parcours d’import de chat, d’identification des participants puis de lecture du rapport. Le site accepte les groupes de famille et décrit également un rapport croisant plusieurs fils. Noël 2026 reprend le parcours d’import et ajoute une table d’invités indépendante des conversations. [FAQ de What Brandon Thinks](https://www.whatbrandonthinks.com/faq)
-
-L’export volontaire est documenté par WhatsApp et fonctionne discussion par discussion. La Cloud API de Meta sert la messagerie d’entreprise avec un numéro professionnel. La documentation consultée ne fournit pas d’API officielle ouverte à une application grand public pour aspirer toutes les archives privées d’un compte personnel. [Exporter une discussion](https://faq.whatsapp.com/1180414079177245/) · [Plateforme WhatsApp Business](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview)
-
-Le projet communautaire de Luke Harries lie un appareil par QR code et expose les messages synchronisés à travers MCP. WhatsApp indique que les appareils liés reçoivent une partie de l’historique et que certaines conversations peuvent manquer. Le périmètre technique est celui du compte associé. Les échanges privés entre deux autres convives nécessitent un apport de l’un des deux. L’existence d’un connecteur ne confère aucune autorisation générale de collecte ou de réutilisation commerciale. Les conditions de WhatsApp encadrent notamment l’accès, la collecte et les usages non autorisés. Le carnet utilise les exports sélectionnés et invite à choisir des échanges que les participants acceptent de partager. [Projet WhatsApp MCP](https://github.com/lharries/whatsapp-mcp) · [Historique sur les appareils liés](https://faq.whatsapp.com/653480766448040/) · [Conditions WhatsApp](https://www.whatsapp.com/legal/terms-of-service)
-
-## Repères dans le dépôt
-
-- `dist/engine.js` lit les messages et calcule les sujets, les indices et les duos.
-- `dist/import.js` gère le TXT, le ZIP, les souvenirs et la revue des identités.
-- `dist/store.js` assure l’enregistrement transactionnel et détecte les modifications concurrentes.
-- `dist/app.js` présente la démo, les imports, les extraits et le rapport.
-- `server.mjs` sert les fichiers et relaie la lecture Ollama facultative.
-- `test/engine.test.mjs` vérifie le traitement des exports et la couverture.
-- `dist/assets/` contient les illustrations originales et les polices embarquées sous licence OFL. Les consignes de génération figurent dans [les crédits visuels](./dist/assets/licenses/illustrations.md).
+Lancer `npm test` pour vérifier les formats d’export, le ZIP, les alias, les exclusions, les limites de sélection, l’indépendance des dossiers et les références du rapport. Le parcours a également été vérifié en navigateur sur mobile et sur ordinateur. Les visuels de personnages sont originaux et générés avec ImageGen. [Crédits des avatars](./dist/assets/licenses/illustrations.md)
